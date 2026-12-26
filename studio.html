@@ -70,7 +70,7 @@ body:has(#launch:not([hidden])) > header :is(#meter,#save){display:none}
   <p id="activity" role="status"></p>
   <footer>
     <p data-zh="文件只在本机处理。请使用可信、无签名的 PDF，每份不超过 32 MiB 和 200 页。">Runs on your computer. Both files stay local. Use trusted, unsigned PDFs up to 32 MiB and 200 pages each.</p>
-    <p data-zh="使用 Zotero 时，请先导出带批注的 PDF。批注在 61 至 500 条之间时，请勾选仅显示文字。">Reading in Zotero? Export the original PDF with annotations first. For 61–500 annotations, select text only.</p>
+    <p data-zh="使用 Zotero 时，请先导出带批注的 PDF。批注在 61 至 500 条之间时，可逐条点开页面截图。">Reading in Zotero? Export the original PDF with annotations first. For 61–500 annotations, open page excerpts as needed.</p>
   </footer>
 </section>
 <script>
@@ -181,7 +181,8 @@ document.addEventListener("DOMContentLoaded", () => {
         "These decisions belong to different inputs or a different plan.": "文件或迁移方案已变化，请重新比对。",
         "No embedded annotations in the first PDF. Export it with annotations first.":
           "原版 PDF 中没有批注。请先导出带批注的版本。",
-        "Choose text only for more than 60 annotations.": "批注超过 60 条，请勾选仅显示文字。",
+        "Invalid page excerpt.": "页面截图范围有误。",
+        "Select the same PDFs to preview.": "文件已更改，请重新比对。",
         "Use the command line for documents over 200 pages.": "文件超过 200 页，请使用命令行版。",
         "Use the command line for more than 500 annotations.": "批注超过 500 条，请使用命令行版。",
         "The destination has no selectable text. Run OCR first.":

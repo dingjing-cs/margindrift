@@ -64,7 +64,9 @@ Use `python studio.py --no-browser` to print the private URL without opening a t
 
 Both PDFs go to the Python process on **127.0.0.1** for each comparison, manual search, manual location restore and export. The studio uses in-memory workers and never takes file paths from the browser. Its random access key lives in the current tab's session storage. A new session creates a new key. Reloading discards the active review. Downloads are saved by your browser.
 
-Studio limits are 32 MiB and 200 pages per PDF, 60 source annotations with image previews or 500 in text-only mode, and two minutes per operation. For larger inputs, use the CLI. Use a recent desktop browser.
+Studio accepts up to 32 MiB and 200 pages per PDF, 500 source annotations and two minutes per operation. For 61–500 annotations, choose **Show page excerpts** on a note to see its layout. Studio sends the pair back to the local process for that request, renders only the relevant pages and keeps up to 12 crops in the tab. Text-only mode skips all crops. For larger inputs, use the CLI. Use a recent desktop browser.
+
+See [the 200-page stress test](SCALING.md) for time and peak memory with repeated and distinct phrases.
 
 ## When the suggested passage is wrong
 

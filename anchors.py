@@ -5,8 +5,18 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 WINDOW = 66
+NEAR = 18
 MAX_OCCURRENCES = 250
 MAX_PROPOSALS = 4
+MIN_LEAD = 0.12
+
+
+def weighted_score(left, right, similarity):
+    return (left + right) * 0.36 + 0.28 * similarity
+
+
+def weighted_context(full, near):
+    return 0.6 * full + 0.4 * near
 
 
 @dataclass(frozen=True)
@@ -20,7 +30,7 @@ class Match:
 
     @property
     def score(self):
-        return (self.left + self.right) * 0.36 + 0.28 * self.similarity
+        return weighted_score(self.left, self.right, self.similarity)
 
 
 def occurrences(text, needle, cap=MAX_OCCURRENCES + 1):
@@ -48,7 +58,7 @@ def context(a, b):
     n = min(len(a), len(b), WINDOW)
     if not n:
         return 0.0
-    return (0.6 * likeness(a[:n], b[:n]) + 0.4 * likeness(a[:18], b[:18])) * min(
+    return weighted_context(likeness(a[:n], b[:n]), likeness(a[:NEAR], b[:NEAR])) * min(
         1, n / 16
     )
 
@@ -112,8 +122,51 @@ def match_at(old, new, a, b, start, end):
     )
 
 
-def propose(old, new, a, b):
-    """Rank exact spans and bounded revisions between two nearby anchors."""
+def context_bound(fixed):
+    """Build an upper bound for context() against a fixed side of a quote.
+
+    SequenceMatcher's nonoverlapping matching blocks form a common subsequence.
+    Its matched length therefore cannot exceed the longest common subsequence
+    (LCS). Use the same weights as context(), and fall back to 1 near edges.
+    """
+    masks = {}
+    for i, char in enumerate(fixed):
+        masks[char] = masks.get(char, 0) | (1 << i)
+
+    def bound(text):
+        if len(fixed) != WINDOW or len(text) != WINDOW or text == fixed:
+            return 1.0
+        # Bit i records an increase in the LCS length at column i. Each
+        # subtraction moves increases to earlier matching columns when possible.
+        row = 0
+        for char in text[:NEAR]:
+            matches = row | masks.get(char, 0)
+            row = matches & ~(matches - ((row << 1) | 1))
+        short = (row & ((1 << NEAR) - 1)).bit_count()
+        for char in text[NEAR:]:
+            matches = row | masks.get(char, 0)
+            row = matches & ~(matches - ((row << 1) | 1))
+        return weighted_context(row.bit_count() / WINDOW, short / NEAR)
+
+    return bound
+
+
+def ordered_spans(new, spans, left, right):
+    """Put promising locations first when there are many repeated phrases."""
+    if len(spans) <= 12:
+        return [(1.0, i, j) for i, j in spans]
+    before, after = context_bound(left[::-1]), context_bound(right)
+    ranked = []
+    for i, j in spans:
+        l = before(new[max(0, i - WINDOW) : i][::-1])
+        r = after(new[j : j + WINDOW])
+        # A perfect quote is an upper bound even for an edited candidate.
+        ranked.append((weighted_score(l, r, 1.0), i, j))
+    return sorted(ranked, reverse=True)
+
+
+def propose(old, new, a, b, *, decision_only=False):
+    """Rank spans. The reverse check only needs a winner and any close rival."""
     quote = old[a:b]
     if not quote or len(quote) > 2400:
         return [], "Unsupported selection length"
@@ -137,7 +190,13 @@ def propose(old, new, a, b):
                 ):
                     spans.add((start, pos))
     hits = []
-    for start, end in spans:
+    for bound, start, end in ordered_spans(new, spans, left, right):
+        # Later upper bounds cannot improve. Resolve ties with the original
+        # ordering and retain a small guard for floating-point comparisons.
+        if decision_only and hits and hits[0].score - bound > MIN_LEAD + 1e-12:
+            break
+        if len(hits) == MAX_PROPOSALS and hits[-1].score > bound + 1e-12:
+            break
         same = new[start:end] == quote
         sim = 1.0 if same else likeness(quote, new[start:end])
         if not same and sim < 0.48 and len(quote) >= 8:
@@ -145,17 +204,18 @@ def propose(old, new, a, b):
         l = context(left[::-1], new[max(0, start - WINDOW) : start][::-1])
         r = context(right, new[end : end + WINDOW])
         hits.append(Match(start, end, same, l, r, sim))
-    hits.sort(key=lambda m: (-m.score, m.start, m.end))
+        hits.sort(key=lambda m: (-m.score, m.start, m.end))
+        del hits[MAX_PROPOSALS:]
     if not hits:
         return [], "No supported destination"
-    return hits[:MAX_PROPOSALS], explain(quote, hits, left, right, new)
+    return hits, explain(quote, hits, left, right, new)
 
 
 def explain(quote, hits, left, right, new):
     first = hits[0]
     if not first.exact:
         return "Selected text changed"
-    if len(hits) > 1 and first.score - hits[1].score < 0.12:
+    if len(hits) > 1 and first.score - hits[1].score < MIN_LEAD:
         return "Similar passages compete"
     if len(quote) < 3:
         return "Selection is very short"

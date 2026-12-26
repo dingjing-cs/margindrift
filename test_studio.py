@@ -7,9 +7,11 @@ import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 import pymupdf as pdf
 
+from demo import create_demo
 from margindrift import run
 from pdfmarks import TextMap
 from studio import FILE_LIMIT, ROOT, process, serve, unpack
@@ -220,6 +222,98 @@ class LocalStudio(unittest.TestCase):
             for action in ("/restore", "/apply"):
                 with self.subTest(action=action), self.assertRaises(ValueError):
                     process(body(choices=picks), action)
+
+    def test_deferred_crops_match_eager_previews_including_gaps_and_page_breaks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            split = create_demo(Path(folder), chinese=True, page_break=True)
+            pairs = [self.files, pair(*(p.read_bytes() for p in split))]
+        for files in pairs:
+            eager = json.loads(process(files, "/plan"))
+            with patch("studio.EAGER_LIMIT", 0):
+                lazy = json.loads(process(files, "/plan"))
+                text = json.loads(process(files, "/text"))
+            self.assertNotIn("previewFor", text)
+            self.assertNotIn("previewFor", eager)
+            self.assertNotIn('"image"', json.dumps(lazy))
+            self.assertEqual(lazy["plan"], eager["plan"])
+            self.assertEqual(lazy["plan"], text["plan"])
+            for row, ref in zip(lazy["items"], eager["items"], strict=True):
+
+                def pieces(r):
+                    target = r["options"][0] if r["options"] else r.get("gap", {})
+                    return [r, *target.get("parts", [target])]
+
+                clips = [
+                    [int(i > 0), *p["clip"]] for i, p in enumerate(pieces(row)) if p
+                ]
+                expected = [p["image"] for p in pieces(ref) if p]
+                body = (
+                    files
+                    + json.dumps(
+                        {"previewFor": lazy["previewFor"], "clips": clips}
+                    ).encode()
+                )
+                self.assertEqual(json.loads(process(body, "/preview")), expected)
+
+    @patch("studio.EAGER_LIMIT", 0)
+    def test_lazy_manual_location_restores_and_only_loads_matching_pages(self):
+        data = json.loads(process(self.files, "/plan"))
+        row = next(r for r in data["items"] if r["status"] == "unresolved")
+
+        def request(**kwargs):
+            return (
+                self.files
+                + json.dumps(dict(plan=data["plan"], images=True, **kwargs)).encode()
+            )
+
+        result = json.loads(
+            process(request(id=row["id"], query="spare sensor"), "/find")
+        )
+        args = {"id": row["id"], "query": "spare sensor", "lookup": row["lookup"]}
+        self.assertEqual(json.loads(process(request(**args), "/find")), result)
+        for change in ({"id": "different"}, {"lookup": None}, {"lookup": "old search"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                process(request(**(args | change)), "/find")
+        altered = pair(self.old, self.new + b"\n% modified\n")
+        with self.assertRaisesRegex(ValueError, "different inputs"):
+            process(altered + request(**args)[len(self.files) :], "/find")
+        hit = result["hits"][0]
+        body = request(choices={row["id"]: hit["manual"]}, **args)
+        self.assertEqual(json.loads(process(body, "/restore"))[row["id"]], hit)
+        # Lookup hints must never limit which rows can be rechecked or exported.
+        with pdf.open(
+            stream=process(
+                request(choices={"1": 0, row["id"]: hit["manual"]}, **args), "/apply"
+            ),
+            filetype="pdf",
+        ) as doc:
+            self.assertEqual(sum(1 for p in doc for a in p.annots()), 2)
+        self.assertNotIn("image", hit)
+        clips = [[1, *hit["clip"]]]
+        payload = request(previewFor=data["previewFor"], clips=clips)
+        self.assertEqual(self.request("/preview", payload, Authorization="")[0], 401)
+        code, body = self.request("/preview", payload)
+        self.assertEqual(code, 200)
+        self.assertTrue(json.loads(body)[0]["boxes"])
+        for invalid in (
+            [],
+            clips * 4,
+            [[2, 1, 0, 1]],
+            [[1, 0, 0, 1]],
+            [[1, 1, 1, -1]],
+            [[0, 1, 0, 0]],
+            [[True, 1, 1, 2]],
+            [[1, 1, 1, 10**8]],
+            None,
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                process(
+                    request(previewFor=data["previewFor"], clips=invalid), "/preview"
+                )
+        with self.assertRaisesRegex(ValueError, "same PDFs"):
+            process(
+                request(previewFor=data["previewFor"][::-1], clips=clips), "/preview"
+            )
 
     def test_swapped_pair_and_missing_decisions(self):
         code, message = self.request("/text", pair(self.new, self.old))

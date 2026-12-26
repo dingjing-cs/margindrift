@@ -69,6 +69,8 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 #src .difference{color:#893b19;text-decoration-style:dotted;background:#fbe6d9}
 #dst .difference{color:#145a4c;background:#d7efe6}
 #editHint{margin-top:10px;color:#395755;font-size:14px;line-height:1.55}
+#excerpts{margin:12px 10px 0 0;color:var(--pine);font-size:14px}
+#excerptStatus{font-size:14px;color:var(--mute)}
 .splitNotice{background:#fff5dd;padding:10px 14px;border-left:3px solid var(--amber);font-size:14px;line-height:1.6}
 .reason{font-size:15px;color:var(--mute);margin-top:6px}
 #changes{display:grid;gap:6px;margin-top:12px}
@@ -172,6 +174,8 @@ article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 1
       <p class="reason" id="reason"></p>
       <div id="changes"></div>
       <p id="editHint" hidden></p>
+      <button id="excerpts" type="button" hidden></button>
+      <span id="excerptStatus" role="status"></span>
       <div class="compare">
         <section><div class="line"><h2 data-zh="原版">Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
         <section>
@@ -463,6 +467,7 @@ function start(data, exportPdf, back, search) {
     );
   };
   const placed = new Map();
+  const crops = new Map();
   let inspected = null;
   const pending = (row) => row.status === "review" && !manual.has(row.id);
   // Keep this view stable as readers include, exclude or replace suggestions.
@@ -555,14 +560,59 @@ function start(data, exportPdf, back, search) {
     drawPassage(box, row, edits);
     describePassage(target, box, row);
   }
+  function previewButton(source, target) {
+    const button = $("excerpts"),
+      status = $("excerptStatus");
+    button.hidden = true;
+    status.textContent = "";
+    if (!data.previewFor || !search) return;
+    const pieces = [source, ...(target?.parts || [target])].filter((piece) => piece?.clip);
+    if (!pieces.length) return;
+    const missing = pieces.filter((piece) => !crops.has(piece));
+    const unavailable = pieces.some((piece) => crops.get(piece) === null);
+    if (unavailable)
+      status.textContent = t("Some passages only have text previews.", "部分片段只能显示文字。");
+    if (!missing.length && pieces.every((piece) => crops.get(piece) === null)) return;
+    button.hidden = false;
+    button.textContent = missing.length
+      ? t("Show page excerpts", "查看页面截图")
+      : t("Hide page excerpts", "收起页面截图");
+    button.onclick = async () => {
+      if (!missing.length) {
+        for (const piece of pieces) crops.delete(piece);
+        render();
+        return;
+      }
+      const clips = missing.map((piece) => [piece === source ? 0 : 1, ...piece.clip]);
+      reviewing(true);
+      status.textContent = t("Rendering…", "正在加载…");
+      try {
+        const images = await search("/preview", { previewFor: data.previewFor, clips });
+        if (!Array.isArray(images) || images.length !== missing.length)
+          throw Error(t("Incomplete preview.", "截图不完整。"));
+        missing.forEach((piece, index) => crops.set(piece, images[index]));
+        // Keep only a few recently used excerpts, even for a 500-note queue.
+        for (const key of crops.keys()) {
+          if (crops.size <= 12) break;
+          if (!pieces.includes(key)) crops.delete(key);
+        }
+        render();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        reviewing(false);
+      }
+    };
+  }
   function drawPassage(box, row, edits) {
-    if (row.image) {
+    const image = row.image || crops.get(row);
+    if (image) {
       const fig = node("figure");
       const img = node("img");
       img.alt = t("Excerpt from page " + row.page, pageName(row.page) + "截取片段");
-      img.src = "data:image/png;base64," + row.image.png;
+      img.src = "data:image/png;base64," + image.png;
       fig.append(img);
-      for (const [x, y, w, h] of row.image.boxes) {
+      for (const [x, y, w, h] of image.boxes) {
         const overlay = node("i");
         Object.assign(overlay.style, { left: x + "%", top: y + "%", width: w + "%", height: h + "%" });
         fig.append(overlay);
@@ -801,6 +851,7 @@ function start(data, exportPdf, back, search) {
             "备选位置，请在选择前核对两边的文字。",
           );
     showChanges(visible);
+    previewButton(r, visible || r.gap);
     const edits = compareWording(r, visible);
     const hint = $("editHint");
     hint.hidden = !edits;
@@ -915,7 +966,12 @@ function start(data, exportPdf, back, search) {
     status.textContent = t("Searching the revision…", "正在查找修订版…");
     reviewing(true);
     try {
-      const result = await search("/find", { id: row.id, query, page: page ? Number(page) : null });
+      const result = await search("/find", {
+        id: row.id,
+        lookup: row.lookup,
+        query,
+        page: page ? Number(page) : null,
+      });
       if (row !== shown[current]) return;
       for (const hit of result.hits) {
         const btn = node("button");

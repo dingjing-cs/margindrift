@@ -52,7 +52,7 @@ def east_asian(ch):
     return unicodedata.east_asian_width(ch) in ("W", "F")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Glyph:
     page: int
     line: int
@@ -238,15 +238,19 @@ class TextMap:
         return self.coverage(page_no, boxes)
 
     def coverage(self, page_no, boxes):
-        # Reuse one y-sorted index per touched page. PDF rectangles include
-        # the top and left edges and exclude the bottom and right edges.
+        # Keep a small working set of y-sorted indexes. The same document
+        # may have marks on every page, but most reads are in page order.
+        # PDF rectangles include top/left and exclude bottom/right edges.
         if page_no not in self._centers:
+            if len(self._centers) >= 16:
+                del self._centers[next(iter(self._centers))]
             lo, hi = self.starts[page_no : page_no + 2]
             centers = []
             for k in range(lo, hi):
                 x0, y0, x1, y1 = self.glyphs[k].box
                 centers.append(((y0 + y1) / 2, (x0 + x1) / 2, k))
-            self._centers[page_no] = sorted(centers)
+            centers.sort()
+            self._centers[page_no] = centers
         centers = self._centers[page_no]
         indices = set()
         for shape in boxes:

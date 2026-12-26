@@ -93,6 +93,65 @@ function run({ studio = false, confirm = () => true, language = "en", search, mo
   return { ui: fields, downloads, load, submissions, parse: (raw) => env.restoreChoices(raw, data) };
 }
 
+test("deferred pictures cover both parts, cache a return and never change the export", async () => {
+  const one = row("1", "review", 1);
+  one.clip = [1, 1, 6];
+  one.options[0].parts = [
+    { page: 3, clip: [3, 75, 79], quote: ["", "last", ""] },
+    { page: 4, clip: [4, 0, 4], quote: ["", "line", ""] },
+  ];
+  const two = row("2", "ready", 1);
+  const model = { ...data, previewFor: ["old", "new"], items: [one, two] };
+  let calls = 0;
+  const search = async (route, details) => {
+    calls++;
+    assert.equal(route, "/preview");
+    assert.deepEqual(JSON.parse(JSON.stringify(details)), {
+      previewFor: model.previewFor,
+      clips: [
+        [0, 1, 1, 6],
+        [1, 3, 75, 79],
+        [1, 4, 0, 4],
+      ],
+    });
+    return details.clips.map((_, i) => ({ png: String(i), boxes: [] }));
+  };
+  const { ui, submissions } = run({ studio: true, search, model });
+  assert.equal(ui.excerpts.hidden, false);
+  await ui.excerpts.onclick();
+  assert.equal(ui.src.children[0].tag, "figure");
+  assert.equal(ui.dst.children.filter((e) => e.tag === "figure").length, 2);
+  ui.next.onclick();
+  assert.equal(ui.excerpts.hidden, true);
+  ui.prev.onclick();
+  assert.equal(ui.src.children[0].tag, "figure");
+  assert.equal(calls, 1);
+  await ui.excerpts.onclick();
+  assert.equal(ui.src.children[0].tag, "blockquote");
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 2: 0 });
+  assert.equal(run({ model }).ui.excerpts.hidden, true);
+});
+
+test("failed preview is retryable and unavailable page crops fall back to text", async () => {
+  const one = row("1", "unresolved");
+  one.clip = [1, 2, 8];
+  one.gap = { clip: [2, 4, 4], page: 2, quote: ["now", "", "gone"], gap: true };
+  let calls = 0;
+  const search = async () => {
+    if (!calls++) throw Error("No connection");
+    return [null, null];
+  };
+  const { ui } = run({ studio: true, search, model: { ...data, items: [one], previewFor: ["a", "b"] } });
+  await ui.excerpts.onclick();
+  assert.equal(ui.excerptStatus.textContent, "No connection");
+  assert.equal(ui.queue.inert, false);
+  await ui.excerpts.onclick();
+  assert.match(ui.excerptStatus.textContent, /text previews/);
+  assert.equal(ui.excerpts.hidden, true);
+  assert.equal(ui.save.disabled, true);
+});
+
 test("two page crops require one explicit decision and report two new marks", async () => {
   const split = row("1", "review", 1);
   Object.assign(split.options[0], {

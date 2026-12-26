@@ -20,7 +20,7 @@ else:
     import pdfmarks
     import replies
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -237,7 +237,19 @@ def destination(doc, mapping, match, source, row, existing, images):
     return item, found[0]
 
 
-def analyze(old_doc, new_doc, images=True):
+def clip_ref(mapping, page, start, end):
+    """A 1-based page and offsets within its normalized text, never PDF coordinates."""
+    offset = mapping.starts[page - 1]
+    return [page, start - offset, end - offset]
+
+
+def deferred_clips(mapping, option):
+    for part in option.get("parts", [option]):
+        part["clip"] = clip_ref(mapping, part["page"], *part["span"])
+
+
+def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
+    """Only manual search can use a focused row. It omits cross-row checks."""
     pdfmarks.index_inline_marks(old_doc)
     pdfmarks.index_inline_marks(new_doc)
     old, new = pdfmarks.TextMap(old_doc), pdfmarks.TextMap(new_doc)
@@ -248,11 +260,15 @@ def analyze(old_doc, new_doc, images=True):
     links = defaultdict(lambda: defaultdict(list))
     matched = {}
     existing = existing_marks(new_doc, new)
+    ordinal = 0
     for page in old_doc:
         for ann in page.annots():
+            ordinal += 1
+            if focus is not None and str(ordinal) != focus:
+                continue
             kind = ann.type[1]
             row = {
-                "id": str(len(items) + 1),
+                "id": str(ordinal),
                 "page": page.number + 1,
                 "xref": ann.xref,
                 "kind": kind,
@@ -285,6 +301,8 @@ def analyze(old_doc, new_doc, images=True):
             row["quote"] = old.snippet(a, b)
             if images:
                 row["image"] = preview(page, old.geometry(a, b)[1])
+            elif deferred:
+                row["clip"] = clip_ref(old, row["page"], a, b)
             bounds = anchors.edit_bounds(old.text, new.text, a, b)
             if bounds and bounds[0] == bounds[1]:
                 row["reason"] = "Surrounding phrases now meet without the selection"
@@ -304,6 +322,8 @@ def analyze(old_doc, new_doc, images=True):
                         if crop:
                             crop["boxes"] = []
                             gap["image"] = crop
+                    elif deferred:
+                        gap["clip"] = clip_ref(new, gap["page"], pos, pos)
                     row["gap"] = gap
                 continue
             candidates, reason = anchors.propose(old.text, new.text, a, b)
@@ -326,6 +346,8 @@ def analyze(old_doc, new_doc, images=True):
                         matched[ann.xref] = (item["page"] - 1, already)
                         break
                     continue
+                if deferred:
+                    deferred_clips(new, item)
                 row["options"].append(item)
             if not row["options"]:
                 continue
@@ -338,7 +360,9 @@ def analyze(old_doc, new_doc, images=True):
             if row["reason"] == AUTO:
                 # If the original passage was deleted, its surviving twin may
                 # look unique in the revision. Ask which source it came from.
-                reverse, why = anchors.propose(new.text, old.text, *top["span"])
+                reverse, why = anchors.propose(
+                    new.text, old.text, *top["span"], decision_only=True
+                )
                 if why != AUTO or (reverse[0].start, reverse[0].end) != (a, b):
                     row["reason"] = "Reverse match cannot confirm the original passage"
             if row["reason"] == AUTO and top["exact"]:

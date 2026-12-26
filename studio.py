@@ -19,7 +19,8 @@ FILE_LIMIT = 32 * 1024 * 1024
 CHOICE_LIMIT = 65536
 MAX_BODY = 8 + 2 * FILE_LIMIT + CHOICE_LIMIT
 SAMPLES = {"/notes.pdf", "/revision.pdf", "/notes-zh.pdf", "/revision-zh.pdf"}
-ACTIONS = ("/plan", "/text", "/apply", "/find", "/restore")
+ACTIONS = ("/plan", "/text", "/apply", "/find", "/restore", "/preview")
+EAGER_LIMIT = 60
 
 
 def unpack(body, apply):
@@ -38,10 +39,56 @@ def unpack(body, apply):
     return old, new, json.loads(body[-rest:].decode("utf-8")) if apply else None
 
 
+def excerpts(docs, hashes, request):
+    """Rebuild only the requested pages. This path cannot make an export."""
+    import pymupdf as pdf
+
+    from margindrift import pdfmarks, preview
+
+    if not isinstance(request, dict) or request.get("previewFor") != hashes:
+        raise ValueError("Select the same PDFs to preview.")
+    clips = request.get("clips")
+    error = "Invalid page excerpt."
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 3:
+        raise ValueError(error)
+    result = []
+    for clip in clips:
+        if (
+            not isinstance(clip, list)
+            or len(clip) != 4
+            or not all(type(i) is int for i in clip)
+        ):
+            raise ValueError(error)
+        side, number, start, end = clip
+        if side not in (0, 1) or not 1 <= number <= len(docs[side]):
+            raise ValueError(error)
+        page = docs[side][number - 1]
+        mapping = pdfmarks.TextMap([page])
+        if start == end:
+            if not 0 < start < len(mapping.text):
+                raise ValueError(error)
+            boxes = [pdf.Rect(g.box) for g in mapping.glyphs[start - 1 : start + 1]]
+        else:
+            _, boxes = mapping.geometry(start, end)
+        crop = preview(page, boxes)
+        if crop and start == end:
+            crop["boxes"] = []
+        result.append(crop)
+    return json.dumps(result).encode()
+
+
+def lookup_key(hashes, key, identity):
+    """Catch stale read-only requests. Exports always reconstruct the full plan."""
+    import hashlib
+
+    return hashlib.sha256(json.dumps([hashes, key, identity]).encode()).hexdigest()
+
+
 def process(body, action):
     # Run in a short-lived process. No PDF handles or session state cross requests.
     from margindrift import (
         analyze,
+        deferred_clips,
         digest,
         find_targets,
         open_pdf,
@@ -51,12 +98,15 @@ def process(body, action):
         validate_choices,
     )
 
-    needs_data = action in ("/apply", "/find", "/restore")
+    needs_data = action in ("/apply", "/find", "/restore", "/preview")
     old, new, decisions = unpack(body, needs_data)
     with ExitStack() as stack:
         src, dst = open_pdf(old, stack), open_pdf(new, stack)
         if max(len(src), len(dst)) > 200:
             raise ValueError("Use the command line for documents over 200 pages.")
+        hashes = [digest(old), digest(new)]
+        if action == "/preview":
+            return excerpts((src, dst), hashes, decisions)
         count = sum(1 for p in range(len(src)) for _ in pdfmarks.mark_refs(src, p))
         if not count:
             raise ValueError(
@@ -64,18 +114,42 @@ def process(body, action):
             )
         if count > 500:
             raise ValueError("Use the command line for more than 500 annotations.")
-        if count > 60 and action == "/plan":
-            raise ValueError("Choose text only for more than 60 annotations.")
-        items, mapping = analyze(src, dst, images=action == "/plan")
-        key = plan_key(digest(old), digest(new), items)
+        lazy = count > EAGER_LIMIT
+        # A search needs only the source mark and its eligibility. Recheck
+        # both documents, but skip scoring the other notes in a long queue.
+        focus = None
+        if (
+            action == "/find"
+            and lazy
+            and isinstance(decisions, dict)
+            and "lookup" in decisions
+        ):
+            focus = decisions.get("id")
+            key = decisions.get("plan")
+            if (
+                not isinstance(focus, str)
+                or not isinstance(key, str)
+                or decisions["lookup"] != lookup_key(hashes, key, focus)
+            ):
+                raise ValueError(
+                    "These decisions belong to different inputs or a different plan."
+                )
+        items, mapping = analyze(
+            src,
+            dst,
+            images=action == "/plan" and not lazy,
+            deferred=action == "/plan" and lazy,
+            focus=focus,
+        )
+        if focus is None:
+            key = plan_key(*hashes, items)
         if needs_data:
             if not isinstance(decisions, dict) or decisions.get("plan") != key:
                 raise ValueError(
                     "These decisions belong to different inputs or a different plan."
                 )
-            images = (
-                decisions.get("images") is True and count <= 60 and action != "/apply"
-            )
+            show = decisions.get("images") is True and action != "/apply"
+            images = show and not lazy
             if action == "/find":
                 row = next((r for r in items if r["id"] == decisions.get("id")), None)
                 if row is None:
@@ -89,14 +163,25 @@ def process(body, action):
                     decisions.get("page"),
                     images,
                 )
+                if show and lazy:
+                    for hit in result["hits"]:
+                        deferred_clips(mapping, hit)
                 return json.dumps(result).encode()
             choices = validate_choices(decisions, key, items, mapping, dst, images)
             if action == "/restore":
-                return json.dumps(
-                    {k: v for k, v in choices.items() if isinstance(v, dict)}
-                ).encode()
+                manual = {k: v for k, v in choices.items() if isinstance(v, dict)}
+                if show and lazy:
+                    for option in manual.values():
+                        deferred_clips(mapping, option)
+                return json.dumps(manual).encode()
             return render_pdf(src, dst, items, mapping, choices)
-        return json.dumps({"items": items, "plan": key}).encode()
+        model = {"items": items, "plan": key}
+        if lazy and action == "/plan":
+            model["previewFor"] = hashes
+            for r in items:
+                if "span" in r and r["status"] != "existing":
+                    r["lookup"] = lookup_key(hashes, key, r["id"])
+        return json.dumps(model).encode()
 
 
 def worker(action):
