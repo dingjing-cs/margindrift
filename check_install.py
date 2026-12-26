@@ -69,6 +69,30 @@ def check():
             )[0]
 
         run("demo", "--birdwalk", "birdwalk")
+        run("demo", "--zh", "--exhibition", "exhibition")
+        gallery = root / "exhibition"
+        show = review(gallery / "review.html")
+        assert [item["status"] for item in show["items"]] == ["review", "review"]
+        note = "需提前登记。"
+        picks = {"1": {"location": 0, "note": note}, "2": 1}
+        (root / "show.json").write_text(
+            json.dumps({"plan": show["plan"], "choices": picks}, ensure_ascii=False),
+            "utf8",
+        )
+        run(
+            "apply",
+            gallery / "notes-zh.pdf",
+            gallery / "revision-zh.pdf",
+            "--decisions",
+            "show.json",
+            "-o",
+            "show.pdf",
+        )
+        with pdf.open(root / "show.pdf") as doc:
+            first = doc[0]
+            parent, reply = first.annots()
+            assert reply.irt_xref == parent.xref and reply.info["content"] == note
+            assert len(list(doc[1].annots())) == 1
         walk = review(root / "birdwalk" / "review.html")
         assert [i["status"] for i in walk["items"]] == [
             "ready",

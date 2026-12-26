@@ -20,7 +20,7 @@ else:
     import pdfmarks
     import replies
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -399,6 +399,18 @@ def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
                 row["reason"] = "Check both pages before splitting this mark"
             if row["reason"] == AUTO:
                 row["reason"] = wording_check(row["quote"], top["quote"])
+            # A copied paragraph can win in both directions even after changing
+            # sections. Withhold when the same text also occurs by the old number.
+            if (
+                row["reason"] == AUTO
+                and top.get("label")
+                and top["label"] != row["label"]
+                and any(
+                    o["exact"] and o.get("label") == row["label"]
+                    for o in row["options"][1:]
+                )
+            ):
+                row["reason"] = "Another exact match is near the original label"
             if row["reason"] == AUTO:
                 # If the original passage was deleted, its surviving twin may
                 # look unique in the revision. Ask which source it came from.
@@ -510,9 +522,21 @@ def find_targets(row, key, mapping, doc, query, page=None, images=False):
 
 def checked_choices(path, key, items, mapping=None, doc=None):
     if path is None:
-        return {r["id"]: 0 for r in items if r["status"] == "ready"}
+        return {r["id"]: 0 for r in items if r["status"] == "ready"}, {}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return validate_choices(data, key, items, mapping, doc)
+
+
+def check_note(text):
+    # Match the browser's character counter (UTF-16 code units).
+    if (
+        not isinstance(text, str)
+        or len(text) > 280
+        or not text.replace("\ufeff", "").strip()
+        or re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]", text)
+        or len(text.encode("utf-16-le")) > 560
+    ):
+        raise ValueError("Invalid revision note. Check the text and length.")
 
 
 def validate_choices(data, key, items, mapping=None, doc=None, images=False):
@@ -525,9 +549,16 @@ def validate_choices(data, key, items, mapping=None, doc=None, images=False):
     if not isinstance(choices, dict) or not choices.keys() <= valid.keys():
         raise ValueError("Invalid selection in the decisions file.")
     resolved = {}
+    notes = {}
     existing = None
     for identity, index in choices.items():
         row = valid[identity]
+        if isinstance(index, dict):
+            if set(index) != {"location", "note"}:
+                raise ValueError("Invalid selection in the decisions file.")
+            check_note(index["note"])
+            notes[identity] = index["note"]
+            index = index["location"]
         if type(index) is int and 0 <= index < len(row["options"]):
             resolved[identity] = index
             continue
@@ -545,7 +576,7 @@ def validate_choices(data, key, items, mapping=None, doc=None, images=False):
         if option["manual"] != index:
             raise ValueError("Manual location no longer matches the revision.")
         resolved[identity] = option
-    return resolved
+    return resolved, notes
 
 
 def report(old_name, new_name, key, items):
@@ -558,10 +589,13 @@ def report(old_name, new_name, key, items):
     return template.replace("/*DATA*/null", data, 1).encode("utf8")
 
 
-def render_pdf(old_doc, new_doc, items, mapping, choices):
+def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
     if not choices:
         raise ValueError("No approved moves. Review the report and save decisions.")
     added = []
+    notes = notes or {}
+    if not notes.keys() <= choices.keys():
+        raise ValueError("Revision notes require a selected location.")
     positions = {}
     threads = []
     for row in items:
@@ -571,6 +605,11 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
         dest = row["options"][choice] if type(choice) is int else choice
         source_page = old_doc[row["page"] - 1]
         source = source_page.load_annot(row["xref"])
+        thread = row.get("replies", [])
+        if row["id"] in notes:
+            text = notes[row["id"]]
+            check_note(text)
+            thread = replies.with_revision(thread, text)
         for i, part in enumerate(dest.get("parts", [dest])):
             p, rects = mapping.geometry(*part["span"])
             target_page = new_doc[p]
@@ -579,11 +618,11 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
             )
             comment = "" if i else row["comment"]
             added.append((p, result.xref, row["kind"], part["span"], comment))
-            if not i and row.get("replies"):
+            if not i and thread:
                 if p not in positions:
                     positions[p] = replies.NotePositions(target_page)
-                replies.copy_replies(target_page, result, row["replies"], positions[p])
-                threads.append((p, result.xref, row["replies"]))
+                replies.copy_replies(target_page, result, thread, positions[p])
+                threads.append((p, result.xref, thread))
     content = new_doc.tobytes(deflate=True)
     with pdf.open(stream=content, filetype="pdf") as check:
         for page_idx, xref, kind, span, comment in added:
@@ -624,8 +663,10 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
         if not apply:
             content = report(old_path.name, new_path.name, key, items)
         else:
-            choices = checked_choices(decisions, key, items, mapping, new_doc)
-            content = render_pdf(old_doc, new_doc, items, mapping, choices)
+            choices, notes = checked_choices(decisions, key, items, mapping, new_doc)
+            content = render_pdf(old_doc, new_doc, items, mapping, choices, notes)
+            if notes:
+                counts["revision_notes"] = len(notes)
             counts["written"] = len(choices)
             continuations = sum(
                 "parts" in r["options"][choices[r["id"]]]
@@ -679,6 +720,11 @@ def main():
     )
     sample = sp.add_mutually_exclusive_group()
     sample.add_argument(
+        "--exhibition",
+        action="store_true",
+        help="Review a copied paragraph and an updated instruction",
+    )
+    sample.add_argument(
         "--birdwalk",
         action="store_true",
         help="Check four comments whose highlighted words stayed the same",
@@ -713,6 +759,7 @@ def main():
                 discussion=args.discussion,
                 page_break=args.page_break,
                 birdwalk=args.birdwalk,
+                exhibition=args.exhibition,
             )
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)

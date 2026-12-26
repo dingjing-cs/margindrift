@@ -4,11 +4,42 @@ import unittest
 
 import pymupdf as pdf
 
-from margindrift import AUTO, analyze, contrast, show_labels, wording_check
+from demo import exhibition_sheet
+from margindrift import AUTO, analyze, contrast, render_pdf, show_labels, wording_check
 from pdfmarks import TextMap
 
 
 class RuleCues(unittest.TestCase):
+    def test_copied_paragraph_wins_bidirectionally_but_conflicts_with_original_label(
+        self,
+    ):
+        for zh in (True, False):
+            with (
+                self.subTest(chinese=zh),
+                pdf.open(stream=exhibition_sheet(False, zh), filetype="pdf") as a,
+                pdf.open(stream=exhibition_sheet(True, zh), filetype="pdf") as b,
+            ):
+                rows, mapping = analyze(a, b, False)
+                instruction, copy = rows
+                self.assertEqual([r["status"] for r in rows], ["review", "review"])
+                self.assertEqual(
+                    instruction["reason"], "Adjacent modal wording changed"
+                )
+                self.assertEqual(
+                    copy["reason"], "Another exact match is near the original label"
+                )
+                wrong, right = copy["options"]
+                self.assertNotEqual(wrong["label"], copy["label"])
+                self.assertEqual(right["label"], copy["label"])
+                self.assertEqual([wrong["page"], right["page"]], [1, 2])
+                self.assertTrue(wrong["exact"] and right["exact"])
+                out = render_pdf(a, b, rows, mapping, {copy["id"]: 1})
+                with pdf.open(stream=out, filetype="pdf") as check:
+                    self.assertFalse(list(check[0].annots()))
+                    page = check[1]
+                    (mark,) = page.annots()
+                    self.assertEqual(mark.info["content"], copy["comment"])
+
     def test_replacements_next_to_the_selection_in_both_languages(self):
         for a, b in [
             ("must not", "should not"),

@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FILE_LIMIT = 32 * 1024 * 1024
-CHOICE_LIMIT = 65536
+CHOICE_LIMIT = 2 * 1024 * 1024  # Same as the reviewer's saved decisions limit.
 MAX_BODY = 8 + 2 * FILE_LIMIT + CHOICE_LIMIT
 SAMPLES = {"/notes.pdf", "/revision.pdf", "/notes-zh.pdf", "/revision-zh.pdf"}
 ACTIONS = ("/plan", "/text", "/apply", "/find", "/restore", "/preview")
@@ -167,14 +167,16 @@ def process(body, action):
                     for hit in result["hits"]:
                         deferred_clips(mapping, hit)
                 return json.dumps(result).encode()
-            choices = validate_choices(decisions, key, items, mapping, dst, images)
+            choices, notes = validate_choices(
+                decisions, key, items, mapping, dst, images
+            )
             if action == "/restore":
                 manual = {k: v for k, v in choices.items() if isinstance(v, dict)}
                 if show and lazy:
                     for option in manual.values():
                         deferred_clips(mapping, option)
                 return json.dumps(manual).encode()
-            return render_pdf(src, dst, items, mapping, choices)
+            return render_pdf(src, dst, items, mapping, choices, notes)
         model = {"items": items, "plan": key}
         if lazy and action == "/plan":
             model["previewFor"] = hashes

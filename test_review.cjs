@@ -56,6 +56,9 @@ function run({ studio = false, confirm = () => true, language = "en", search, mo
       return { top: 0, bottom: 1, left: 0, right: 1 };
     }
     scrollIntoView() {}
+    focus() {
+      this.focused = true;
+    }
     add(el) {
       this.append(el);
     }
@@ -264,6 +267,132 @@ const hit = {
   quote: ["surrounding ", "words", " change"],
   page: 7,
 };
+
+test("a revision note follows the selected location, not the visible preview", async () => {
+  const { ui, submissions } = run({ studio: true, confirm: () => false });
+  const note = "Meet on Sunday 🧭\nBring the map.";
+  ui.noteText.value = note;
+  ui.noteText.oninput();
+  assert.match(ui.meter.textContent, /new notes 1/);
+  assert.match(ui.queue.children[0].children[1].textContent, /note added/);
+  ui.options.children[1].onclick();
+  assert.equal(ui.addendum.hidden, true);
+  assert.equal(ui.noteText.value, "");
+  ui.choose.onclick(); // User declines to discard the correction.
+  ui.skip.onclick();
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: { location: 0, note } });
+  ui.options.children[0].onclick();
+  assert.equal(ui.noteText.value, note);
+  ui.next.onclick();
+  assert.equal(ui.addendum.hidden, true);
+  ui.choose.onclick();
+  assert.equal(ui.addendum.hidden, false);
+  assert.equal(ui.noteText.value, "");
+  ui.prev.onclick();
+  assert.equal(ui.noteText.value, note);
+  ui.noteText.value = " ";
+  ui.noteText.oninput();
+  await ui.save.onclick();
+  assert.deepEqual(submissions[1].choices, { 1: 0, 2: 0 });
+});
+
+test("deleting or relocating a note has no effect on other selections", async () => {
+  let prompts = 0;
+  const { ui, submissions } = run({
+    studio: true,
+    confirm: () => {
+      prompts++;
+      return true;
+    },
+  });
+  ui.noteText.value = "Remove";
+  ui.noteText.oninput();
+  ui.options.children[1].onclick();
+  ui.choose.onclick();
+  assert.equal(ui.noteText.value, "");
+  ui.next.onclick();
+  ui.choose.onclick();
+  ui.noteText.value = "Test";
+  ui.noteText.oninput();
+  ui.skip.onclick();
+  assert.equal(prompts, 2);
+  assert.equal(ui.addendum.hidden, true);
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: 1 });
+  assert.equal(ui.meter.textContent, "1 of 5 selected");
+});
+
+test("plain-text export requires confirmation and restores text literally", async () => {
+  let consent = false;
+  const { ui, downloads } = run({
+    confirm: (msg) => {
+      assert.match(msg, /plain text/);
+      return consent;
+    },
+  });
+  const note = "<b>trial</b>\n现场改到北门。";
+  ui.noteText.value = note;
+  ui.noteText.oninput();
+  await ui.save.onclick();
+  assert.equal(downloads.length, 0);
+  consent = true;
+  await ui.save.onclick();
+  const raw = await downloads[0].blob.text();
+  assert.deepEqual(JSON.parse(raw).choices, { 1: { location: 0, note } });
+  assert.ok(!raw.includes("comment 1"));
+  const dest = run({ language: "zh-CN", studio: true });
+  await dest.load(raw);
+  assert.equal(dest.ui.addendum.open, true);
+  assert.equal(dest.ui.noteText.value, note);
+  assert.match(dest.ui.meter.textContent, /新增补充 1/);
+  await dest.ui.save.onclick();
+  assert.deepEqual(dest.submissions[0].choices, { 1: { location: 0, note } });
+});
+
+test("bad notes cannot be written or silently replace existing decisions", async () => {
+  const { ui, submissions, downloads, load } = run({ studio: true });
+  const tooLong = "🐦".repeat(141);
+  ui.noteText.value = tooLong;
+  ui.noteText.oninput();
+  ui.next.onclick();
+  await ui.save.onclick();
+  assert.equal(ui.noteText.focused, true);
+  assert.equal(ui.noteText.value, tooLong);
+  assert.equal(submissions.length, 0);
+  ui.checkpoint.onclick();
+  assert.equal(downloads.length, 0);
+  const note = "🐦".repeat(140);
+  ui.noteText.value = note;
+  ui.noteText.oninput();
+  for (const bad of [null, 1, {}, [], false, tooLong, "a\ud800", "x\u0000y", "  ", "\r", "a\r\nb"]) {
+    await load(JSON.stringify({ plan: "pair", choices: { 1: { location: 0, note: bad } } }));
+    assert.match(ui.progressStatus.textContent, /Invalid/);
+  }
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: { location: 0, note } });
+});
+
+test("a manual location is checked before restoring a matching note", async () => {
+  const note = "Confirm this wording.";
+  const raw = JSON.stringify({ plan: "pair", at: "3", choices: { 3: { location: hit.manual, note } } });
+  const { ui, load, submissions } = run({
+    studio: true,
+    search: async (route, details) => {
+      assert.equal(route, "/restore");
+      assert.equal(JSON.stringify(details), JSON.stringify({ choices: { 3: hit.manual } }));
+      return { 3: hit };
+    },
+  });
+  await load(raw);
+  assert.equal(ui.noteText.value, note);
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 3: { location: hit.manual, note } });
+  const other = run({ studio: true, search: async () => ({}) });
+  await other.load(raw);
+  assert.match(other.ui.progressStatus.textContent, /no longer matches/);
+  assert.equal(other.ui.noteText.value, "");
+});
 const search = async (route, body) => {
   if (route === "/find") {
     assert.equal(body.query, "words");

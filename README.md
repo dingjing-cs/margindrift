@@ -4,6 +4,10 @@
 
 [中文指南](GUIDE.zh-CN.md) · [Output comparison](COMPARISON.md) · [Changed text](EDITS.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
 
+![An evening screening note belongs with B2, even though A7 repeats the original sentence.](gallery.svg)
+
+The old sentence now describes a different room. Which copy should get Sam’s note? [Try this example](#when-a-paragraph-is-copied) or [download the Chinese review](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example-zh.html).
+
 ## Try it before installing
 
 Open the downloaded `example.html` in a browser. It is an offline file, generated from [the annotated handbook](notes.pdf) and [its revision](revision.pdf). If GitHub shows the HTML source, use **Download raw file** and open the saved file locally.
@@ -58,6 +62,24 @@ The review underlines some differences in and near the selection. Check **Ready 
 
 This is a short text comparison. It can flag line wrapping and new citation numbers. It skips split locations, long comparisons and unmatched snippet edges, and can miss important edits. Check the passages before saving even if you see no underlines.
 
+### When a paragraph is copied
+
+Run `margindrift demo --exhibition gallery` and open `gallery/review.html`. To save a PDF directly, choose the same `notes.pdf` and `revision.pdf` in the studio. The two annotations in this fictional exhibition guide start unchecked.
+
+1. **Registration.** The highlight still says “register in advance”. A nearby *may* became *must*. Choose **Use this location** and expand **Add a revision note**. Type “Register before leaving home.” The original comment stays intact.
+2. **Inventory sheet.** The note is for the evening screening. The old paragraph now appears verbatim in A7, the main gallery. Compare it with option 2 in B2, which describes the new digital handover. Choose the second option, then **Use this location**.
+3. Save the result. Expect two highlights, one per page, and a new text reply on the first. The first comment and your correction have separate authors.
+
+Version 0.13 preselected the main gallery. The passage matched even on the way back. Since 0.14 an exact match under a different printed label needs review when another exact match is near the old label. This guard leaves the ranking alone. It can miss unnumbered sections and clues beyond the search window.
+
+### Adding a revision note
+
+One optional reply per selected annotation, up to 280 UTF-16 units. A supplementary character such as 🧭 counts as two. Clear the field to remove the reply. Previewing another location keeps the note with the selected location. Replacing the selection or leaving it out asks before removing a note. On a split highlight the reply goes on the first part.
+
+The new reply is labeled **Revision note** with subject **MarginDrift**. No personal name or date is filled in. A PDF reader may display the reply in the comments panel or as a margin icon. CLI output counts new replies in `revision_notes` and copied replies in `replies`.
+
+**Keep decisions private.** Both the output PDF and saved decisions include the new text in plain form. Choices with a note use `{"location": 0, "note": "Register before leaving home."}` in place of the usual zero-based option index or manual location string. Open these files in 0.14 or later. Older versions reject the new entries. Keep the two source PDFs with your saved decisions.
+
 ### Checking a rule or specification
 
 If *must not* changes to *should not* immediately before an unchanged highlight, the review can show both expressions and leave the move unchecked. This is a small vocabulary of literal English and Chinese replacements. It can miss a deletion or a paraphrase.
@@ -84,7 +106,7 @@ Saved manual choices contain target offsets and a consistency check tied to this
 
 ## Resume a long review
 
-Open **Progress and omitted notes** and choose **Save progress**. In the standalone HTML, use **Save decisions** in the header. Both download `decisions.json`. It stores a plan identifier, choices, reviewed items, current annotation and filter. There is no autosave.
+Open **Progress and omitted notes** and choose **Save progress**. In the standalone HTML, use **Save decisions** in the header. Both download `decisions.json`. It stores a plan identifier, choices, new revision notes, reviewed items, current annotation and filter. There is no autosave.
 
 Reopen the same review, or compare the same two files again. Choose **Load saved choices** and select that JSON (up to 2 MiB). The page checks the plan and every option before replacing your selection. Older decisions also work when the plan matches. **Next unchecked** jumps to a **Check** item where you haven't explicitly chosen a location or **Leave out**.
 

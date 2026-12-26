@@ -413,8 +413,159 @@ def birdwalk_sheet(new, zh):
         return doc.tobytes(no_new_id=True, deflate=True)
 
 
+def exhibition_sheet(new, zh):
+    """An old clause is copied elsewhere while the original is rewritten."""
+    navy, paper, blue = (0.115, 0.153, 0.25), (1, 0.98, 0.94), (0.17, 0.25, 0.62)
+    white, light = (1, 1, 1), (0.78, 0.79, 0.82)
+    if zh:
+        title = "折光摄影展交件手册"
+        rooms = ("主展厅", "夜场放映")
+        version = "修订版" if new else "第一版"
+        tags = ("第六条", "第七条", "第十一条", "第十二条")
+        headings = ("作品登记", "主展厅交件", "放映测试", "夜场交件")
+        verb = "必须" if new else "可以"
+        register = [
+            "报名确认后，主展厅会向参展人寄送作品卡。",
+            "如有多件作品，请为每一件填写独立的作品卡。",
+            f"借用展架的团队，{verb}提前登记展架的数量和规格。",
+            "请把借用信息和展位编号填在同一张表上。",
+            "如需临时增加展架，请先联系现场器材组。",
+        ]
+        paper_list = [
+            "交件时先核对作品编号，再检查外包装。检查完毕后，",
+            "请把现场签收的作品清单放入档案袋，保留到撤展结束。",
+            "返还时请带上档案袋，便于志愿者查找对应的展柜。",
+        ]
+        walk_in = [
+            "交件时请先出示参展凭证，之后联系保管组。",
+            "网站上可以查询作品交接的最终时间。",
+            "如有问题，请联系主展厅现场工作人员。",
+        ]
+        screen = [
+            "夜场放映的作品，请在开幕前一天到展厅试播。",
+            "同一系列的照片按照文件名排序，片尾显示作者姓名。",
+            "试播结束后，请取回自己的存储卡。",
+        ]
+        digital = [
+            "夜场仅接收电子文件，请在当天核对放映顺序。",
+            "离场前，把电子版作品清单发到夜场工作组，便于交班。",
+            "值班人员按作品编号核对，撤展后统一归档。",
+        ]
+        marks = (
+            ("提前登记", "到了现场再登记也来得及。"),
+            ("作品清单", "夜场这一份交给小程保管。"),
+        )
+    else:
+        title = "Refraction photo exhibition"
+        rooms = ("Main gallery", "Evening screening")
+        version = "Revised" if new else "Original"
+        tags = ("A6)", "A7)", "B1)", "B2)")
+        headings = ("Registration", "Gallery delivery", "Rehearsal", "Evening delivery")
+        verb = "must" if new else "may"
+        register = [
+            "We will send you a display card when we accept your photographs.",
+            "Complete a separate card for each print. If you need easels for",
+            f"your installation, you {verb} register in advance to reserve the sizes",
+            "and quantities you need. Please include your booth number.",
+            "Ask the team about extra easels on arrival.",
+        ]
+        paper_list = [
+            "Before leaving the venue, check the labels on the packages.",
+            "Place your signed inventory sheet in the folder with your receipt.",
+            "Bring the folder when you come back to collect the prints.",
+        ]
+        walk_in = [
+            "Show your ticket to the gallery assistant at the entrance.",
+            "Check the website for delivery times before you arrive.",
+            "If you have questions, ask for the main gallery team.",
+        ]
+        screen = [
+            "Test your slideshow in the evening room before opening day.",
+            "The slides run in file name order, followed by a credit.",
+            "Please take your memory card with you after the rehearsal.",
+        ]
+        digital = [
+            "The evening room now accepts digital files only.",
+            "Email your inventory sheet to the evening crew before closing.",
+            "The host will check file names against the screening order.",
+        ]
+        marks = (
+            ("register in advance", "We can wait until we arrive."),
+            ("inventory sheet", "Sam keeps the copy for the evening screening."),
+        )
+
+    sections = [
+        register,
+        paper_list if new else walk_in,
+        screen,
+        digital if new else paper_list,
+    ]
+    with pdf.open() as doc:
+        doc.set_metadata({"title": title})
+        for i, room in enumerate(rooms):
+            page = doc.new_page(width=544, height=672)
+
+            def line(x, y, value, size, color=navy, bold=False, page=page):
+                name = ("hebo" if bold else "helv") if value.isascii() else "china-s"
+                page.insert_text(
+                    (x, y), value, fontname=name, fontsize=size, color=color
+                )
+
+            page.draw_rect(page.rect, color=None, fill=paper)
+            page.draw_rect((0, 0, 544, 137), color=None, fill=navy)
+            page.draw_rect((404, 30, 491, 111), color=white, width=0.8)
+            page.draw_circle((456, 61), 16, fill=(0.93, 0.38, 0.23), color=None)
+            page.draw_polyline(
+                [(414, 100), (435, 73), (456, 93), (466, 83), (482, 100)],
+                closePath=True,
+                color=None,
+                fill=light,
+            )
+            line(36, 37, "REFRACTION    /    EXHIBITOR NOTES", 10, white, True)
+            line(34, 85, title, 28 if zh else 24, white, True)
+            line(36, 115, room + "  /  " + version, 12, white)
+            for sec in range(2):
+                j = 2 * i + sec
+                y = 188 + sec * 238
+                page.draw_rect((36, y - 19, 108, y + 6), color=None, fill=blue)
+                line(
+                    72 - len(tags[j]) * (6 if zh else 3.5),
+                    y - 2,
+                    tags[j],
+                    12,
+                    white,
+                    True,
+                )
+                line(123, y, headings[j], 18, blue, True)
+                for offset, words in enumerate(sections[j]):
+                    line(36, y + 41 + 27 * offset, words, 15 if zh else 14)
+            if not new:
+                quote, comment = marks[i]
+                (box,) = page.search_for(quote, quads=True)
+                ann = page.add_highlight_annot([box])
+                ann.set_info(title="参展笔记" if zh else "Exhibitor", content=comment)
+                ann.update()
+            page.draw_line((36, 606), (507, 606), color=light, width=1)
+            line(
+                36,
+                635,
+                "虚构展览  /  批注复核练习"
+                if zh
+                else "Fictional exhibition for review practice",
+                11,
+                (0.38, 0.38, 0.47),
+            )
+            line(456, 635, f"0{i + 1}  /  02", 11, blue, True)
+        return doc.tobytes(deflate=True, no_new_id=True)
+
+
 def create_demo(
-    folder, chinese=False, discussion=False, page_break=False, birdwalk=False
+    folder,
+    chinese=False,
+    discussion=False,
+    page_break=False,
+    birdwalk=False,
+    exhibition=False,
 ):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
@@ -422,8 +573,14 @@ def create_demo(
     old, new = folder / f"notes{suffix}.pdf", folder / f"revision{suffix}.pdf"
     if any(p.exists() for p in (old, new, folder / "review.html")):
         raise FileExistsError("Use a new demo directory.")
-    if page_break or birdwalk:
-        generate = birdwalk_sheet if birdwalk else page_break_sheet
+    if page_break or birdwalk or exhibition:
+        generate = (
+            exhibition_sheet
+            if exhibition
+            else birdwalk_sheet
+            if birdwalk
+            else page_break_sheet
+        )
         for target, revised in [(old, False), (new, True)]:
             with target.open("xb") as out:
                 out.write(generate(revised, chinese))

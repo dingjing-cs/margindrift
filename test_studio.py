@@ -167,6 +167,34 @@ class LocalStudio(unittest.TestCase):
                         ],
                     )
 
+    def test_revision_note_with_a_manual_location_roundtrips_in_the_studio(self):
+        data = json.loads(process(self.files, "/text"))
+        row = data["items"][1]
+
+        def request(**params):
+            return self.files + json.dumps(dict(plan=data["plan"], **params)).encode()
+
+        found = process(
+            request(id=row["id"], query="12 minutes before taking a reading"), "/find"
+        )
+        (target,) = json.loads(found)["hits"]
+        text = "Please allow the full 12 minutes.\n新版本有改动。"
+        req = request(choices={row["id"]: {"location": target["manual"], "note": text}})
+        self.assertEqual(json.loads(process(req, "/restore")), {row["id"]: target})
+        code, returned = self.request("/apply", req)
+        self.assertEqual(code, 200)
+        with pdf.open(stream=returned, filetype="pdf") as doc:
+            page = doc[target["page"] - 1]
+            mark, reply = list(page.annots())
+            self.assertEqual(reply.info["content"], text)
+            self.assertEqual(reply.irt_xref, mark.xref)
+            self.assertEqual(mark.info["content"], row["comment"])
+        bad = request(
+            choices={row["id"]: {"location": target["manual"], "note": "x" * 281}}
+        )
+        for route in ("/restore", "/apply"):
+            self.assertEqual(self.request(route, bad)[0], 400)
+
     def test_manual_search_handles_spaces_multiple_hits_and_invalid_requests(self):
         data = json.loads(process(self.files, "/text"))
         row = next(r for r in data["items"] if r["status"] == "unresolved")

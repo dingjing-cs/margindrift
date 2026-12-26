@@ -56,6 +56,36 @@ def descendants(links, root):
     return entries, seen
 
 
+def with_revision(entries, text):
+    """Append a direct reply, keeping breadth-first parent references intact."""
+    split = sum(entry["parent"] == 0 for entry in entries)
+    note = {
+        "parent": 0,
+        "title": "Revision note",
+        "subject": "MarginDrift",
+        "content": text,
+        "creationDate": "",
+        "modDate": "",
+    }
+    result = entries[:split] + [note]
+    for entry in entries[split:]:
+        parent = entry["parent"]
+        if parent > split:
+            entry = {**entry, "parent": parent + 1}
+        result.append(entry)
+    return result
+
+
+def same_thread(expected, actual):
+    if expected == actual:
+        return True
+    if len(actual) != len(expected) + 1:
+        return False
+    # Recognize our own extra reply only if the complete original thread survives.
+    at = sum(entry["parent"] == 0 for entry in expected)
+    return actual == with_revision(expected, actual[at]["content"])
+
+
 def join_threads(items, by_page, revision, existing):
     """Collapse transferable replies into the markup row that controls the move."""
     absorbed = set()
@@ -72,7 +102,9 @@ def join_threads(items, by_page, revision, existing):
             page_no, xrefs = existing[row["xref"]]
             if page_no not in cached:
                 cached[page_no] = index_page(revision[page_no])
-            if not any(descendants(cached[page_no], x)[0] == replies for x in xrefs):
+            if not any(
+                same_thread(replies, descendants(cached[page_no], x)[0]) for x in xrefs
+            ):
                 unmerged.update(children)
                 continue
         if row["status"] == "ready":

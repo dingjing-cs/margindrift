@@ -58,6 +58,15 @@ p{margin:0}
 #thread>div.nested{margin-left:22px}
 #thread b{font-size:13px;color:var(--pine)}
 #thread p{white-space:pre-wrap}
+#addendum{margin:-8px 0 16px;font-size:14px}
+#addendum summary{cursor:pointer;color:var(--pine);font-weight:600}
+#addendum[open]{padding:12px;background:#f0f7f4;border-radius:6px}
+#addendum label{display:block;margin-top:10px}
+#noteText{box-sizing:border-box;display:block;width:100%;padding:9px;margin:6px 0;background:white;border:1px solid #819997;color:var(--ink);border-radius:6px;font:inherit;resize:vertical}
+#noteText:focus-visible{outline:3px solid #1c76a4;outline-offset:2px}
+#noteText[aria-invalid=true]{border-color:#aa3a18}
+#noteCount{float:right;color:var(--mute)}
+#noteCount.error{color:#912910}
 .compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:24px}
 .compare>section{min-width:0}
 figure{margin:12px 0 6px;position:relative;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:white}
@@ -171,6 +180,13 @@ article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 1
       <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
       <p id="comment" class="note" hidden></p>
       <details id="thread" open hidden></details>
+      <details id="addendum" hidden>
+        <summary id="noteAction"></summary>
+        <label><span id="noteCount"></span><span data-zh="给选中的批注补一句">Reply to the selected annotation</span>
+          <textarea id="noteText" rows="2" autocomplete="off" spellcheck="false" aria-describedby="noteInfo noteCount"></textarea>
+        </label>
+        <p id="noteInfo" class="small" data-zh="原评论和署名不变。补充会以 Revision note 署名，作为单独的回复写入 PDF，也会以明文保存在选择文件中。清空可移除。">The original comment and author stay intact. This text becomes a separate PDF reply by “Revision note” and is saved in plain text in your decisions file. Clear it to remove it.</p>
+      </details>
       <p class="reason" id="reason"></p>
       <div id="changes"></div>
       <p id="editHint" hidden></p>
@@ -254,6 +270,7 @@ const translation = {
   "Surrounding text changed": "前后文有改动",
   "Nearby number changed": "附近的数字有改动",
   "Adjacent modal wording changed": "紧邻选区的要求用词有变，请核对原评论是否适用",
+  "Another exact match is near the original label": "另一处相同文字在原编号附近。",
   "Nearby negation changed": "附近的否定词有改动",
   "Word boundaries changed": "分词或空格有改动",
   "Exact text and distinct context": "文字相同，前后文足以区分位置",
@@ -297,6 +314,15 @@ localize();
 const model = /*DATA*/null;
 if (model) start(model);
 
+function validNote(text) {
+  return (
+    typeof text === "string" &&
+    text.length <= 280 &&
+    !!text.trim() &&
+    !/[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]/u.test(text)
+  );
+}
+
 function restoreChoices(raw, data, allowSearch = false) {
   const invalid = () => {
     throw Error(t("Invalid saved choices. No changes made.", "选择文件格式有误，当前选择未变。"));
@@ -317,7 +343,16 @@ function restoreChoices(raw, data, allowSearch = false) {
   if (!file.choices || typeof file.choices !== "object" || Array.isArray(file.choices)) invalid();
   const rows = new Map(data.items.map((r) => [r.id, r]));
   const restored = new Map(Object.entries(file.choices));
-  for (const [key, index] of restored) {
+  const notes = new Map();
+  for (const [key, value] of restored) {
+    let index = value;
+    if (value && typeof value === "object") {
+      if (Object.keys(value).length !== 2 || !validNote(value.note) || !Object.hasOwn(value, "location"))
+        invalid();
+      notes.set(key, value.note);
+      index = value.location;
+      restored.set(key, index);
+    }
     if (typeof index === "string" && /^[0-9]{1,10}\.[0-9]{1,10}\.[a-f0-9]{24}$/.test(index)) {
       const row = rows.get(key);
       if (!row?.span || row.status === "existing") invalid();
@@ -347,7 +382,7 @@ function restoreChoices(raw, data, allowSearch = false) {
   const manual = new Set(touched);
   for (const r of data.items) {
     const initial = r.status === "ready" ? 0 : undefined;
-    if (restored.get(r.id) !== initial) manual.add(r.id);
+    if (restored.get(r.id) !== initial || notes.has(r.id)) manual.add(r.id);
   }
   const current = file.at;
   if (current !== undefined && !rows.has(current)) invalid();
@@ -357,7 +392,7 @@ function restoreChoices(raw, data, allowSearch = false) {
     (!data.items.some((r) => r.status === view) || (current && rows.get(current).status !== view))
   )
     invalid();
-  return { restored, manual, current, view, nearby: view === "ready" && file.nearby === true };
+  return { restored, notes, manual, current, view, nearby: view === "ready" && file.nearby === true };
 }
 
 function saveText(name, mime, text) {
@@ -450,6 +485,15 @@ function start(data, exportPdf, back, search) {
   const $ = (id) => document.getElementById(id);
   let labels;
   const choices = new Map(data.items.filter((r) => r.status === "ready").map((r) => [r.id, 0]));
+  const notes = new Map();
+  function pack() {
+    return Object.fromEntries(
+      [...choices].map(([id, location]) => [
+        id,
+        notes.has(id) ? { location, note: notes.get(id) } : location,
+      ]),
+    );
+  }
   const manual = new Set();
   const selectedReplies = () =>
     data.items.reduce((n, r) => n + (choices.has(r.id) ? r.replies?.length || 0 : 0), 0);
@@ -760,8 +804,7 @@ function start(data, exportPdf, back, search) {
         queue.scrollLeft += rect.left - parent.left;
     }
   }
-  function render() {
-    $("queue").replaceChildren();
+  function updateMeter() {
     $("meter").textContent = t(
       choices.size + " of " + data.items.length + " selected",
       "已选 " + choices.size + " / " + data.items.length + " 条",
@@ -774,6 +817,37 @@ function start(data, exportPdf, back, search) {
       );
     const replies = selectedReplies();
     if (replies) $("meter").textContent += t(" + " + replies + " replies", " + " + replies + " 条回复");
+    if (notes.size)
+      $("meter").textContent += t(" · new notes " + notes.size, " · 新增补充 " + notes.size + " 条");
+  }
+  function noteCaption() {
+    const text = $("noteText").value;
+    const invalid = text.trim() && !validNote(text);
+    $("noteText").setAttribute("aria-invalid", String(!!invalid));
+    $("noteAction").textContent = text.trim()
+      ? t("Edit revision note", "编辑补充说明")
+      : t("Add a revision note", "添加补充说明");
+    $("noteCount").className = invalid ? "error" : "";
+    $("noteCount").textContent =
+      (invalid ? t("Check text · ", "请检查文字 · ") : "") + text.length + " / 280";
+  }
+  function checkNotes() {
+    for (const [id, text] of notes) {
+      if (validNote(text)) continue;
+      $("filter").value = "all";
+      shown = data.items;
+      navigate(shown.findIndex((r) => r.id === id));
+      $("noteText").focus();
+      $("feedback").textContent = t(
+        "Check the revision note. Use up to 280 characters without special control codes.",
+        "请检查补充说明。最多 280 个字符，请移除特殊控制字符。",
+      );
+      return false;
+    }
+    return true;
+  }
+  function renderQueue() {
+    $("queue").replaceChildren();
     $("save").disabled = !!exportPdf && !choices.size;
     const count = data.items.filter(pending).length;
     $("unchecked").hidden = !count;
@@ -792,6 +866,7 @@ function start(data, exportPdf, back, search) {
         node(
           "span",
           status +
+            (notes.has(row.id) ? t(" · note added", " · 有补充") : "") +
             (nearby.has(row.id) ? t(" · edits", " · 有改字") : "") +
             (row.replies
               ? t(" · " + row.replies.length + " replies", " · " + row.replies.length + " 条回复")
@@ -804,6 +879,10 @@ function start(data, exportPdf, back, search) {
       btn.onclick = () => navigate(i);
       $("queue").append(btn);
     });
+  }
+  function render() {
+    updateMeter();
+    renderQueue();
     const r = shown[current];
     $("empty").hidden = !!r;
     $("card").hidden = $("actions").hidden = !r;
@@ -838,6 +917,10 @@ function start(data, exportPdf, back, search) {
       });
     }
     const chosen = choices.get(r.id);
+    $("addendum").hidden = chosen === undefined || chosen !== candidate;
+    $("addendum").open = !$("addendum").hidden && notes.has(r.id);
+    $("noteText").value = $("addendum").hidden ? "" : notes.get(r.id) || "";
+    noteCaption();
     const options = new Map(r.options.map((o, i) => [i, o]));
     if (placed.has(r.id)) options.set(placed.get(r.id).manual, placed.get(r.id));
     if (inspected) options.set(inspected.manual, inspected);
@@ -928,6 +1011,18 @@ function start(data, exportPdf, back, search) {
   function update(include) {
     const id = shown[current].id;
     if (include && $("choose").disabled) return;
+    if (notes.has(id)) {
+      if (
+        !confirm(
+          t(
+            "This will remove the revision note for the selected location. Continue?",
+            "此操作将移除已选位置的补充说明。继续吗？",
+          ),
+        )
+      )
+        return;
+      notes.delete(id);
+    }
     if (include && inspected?.manual === candidate) placed.set(id, inspected);
     if (!include || typeof candidate === "number") {
       if (!include && typeof candidate === "string")
@@ -937,11 +1032,29 @@ function start(data, exportPdf, back, search) {
     if (include) choices.set(id, candidate);
     else choices.delete(id);
     manual.add(id);
+    markChanged();
+    render();
+  }
+  function markChanged() {
     changed = true;
     $("progressStatus").textContent = "";
     $("feedback").textContent = t("Changes not saved", "尚未保存");
-    render();
   }
+  $("noteText").oninput = () => {
+    if ($("addendum").hidden) return;
+    const id = shown[current].id,
+      text = $("noteText").value;
+    const wasPresent = notes.has(id);
+    if (text.trim()) notes.set(id, text);
+    else notes.delete(id);
+    noteCaption();
+    if (wasPresent !== notes.has(id)) {
+      manual.add(id);
+      updateMeter();
+      renderQueue();
+    }
+    markChanged();
+  };
   function reviewing(busy) {
     document.querySelector(".layout").inert = $("back").disabled = $("language").disabled = busy;
     $("save").disabled = busy || (!!exportPdf && !choices.size);
@@ -1044,9 +1157,20 @@ function start(data, exportPdf, back, search) {
   $("choose").onclick = () => update(true);
   $("skip").onclick = () => update(false);
   function checkpoint() {
+    if (!checkNotes()) return;
+    if (
+      notes.size &&
+      !confirm(
+        t(
+          "The saved file will include your revision notes in plain text. Save it?",
+          "选择文件将以明文保存你的补充说明。确认保存吗？",
+        ),
+      )
+    )
+      return;
     const snapshot = {
       plan: data.plan,
-      choices: Object.fromEntries(choices),
+      choices: pack(),
       reviewed: [...manual],
       at: shown[current]?.id,
       // Older reviewers can reopen a wording subset in the general Ready view.
@@ -1088,6 +1212,8 @@ function start(data, exportPdf, back, search) {
       )
         return;
       choices.clear();
+      notes.clear();
+      for (const [id, text] of loaded.notes) notes.set(id, text);
       placed.clear();
       for (const [id, option] of recovered) placed.set(id, option);
       manual.clear();
@@ -1155,8 +1281,9 @@ function start(data, exportPdf, back, search) {
     back();
   };
   $("save").onclick = async () => {
-    const body = JSON.stringify({ plan: data.plan, choices: Object.fromEntries(choices) }, null, 2);
     if (exportPdf) {
+      if (!checkNotes()) return;
+      const body = JSON.stringify({ plan: data.plan, choices: pack() }, null, 2);
       reviewing(true);
       $("save").textContent = t("Verifying…", "核验中…");
       $("feedback").textContent = t(
@@ -1172,6 +1299,11 @@ function start(data, exportPdf, back, search) {
           "已请求下载新 PDF，新增 " + added + " 条批注。",
         );
         const extra = selectedReplies();
+        if (notes.size)
+          $("feedback").textContent += t(
+            " New revision notes " + notes.size + ".",
+            " 另有 " + notes.size + " 条新补充。",
+          );
         if (extra)
           $("feedback").textContent += t(
             " Also copied " + extra + " replies.",
