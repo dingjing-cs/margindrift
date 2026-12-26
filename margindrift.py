@@ -2,20 +2,22 @@
 
 import argparse
 import base64
-from collections import Counter, defaultdict
-from contextlib import ExitStack
 import hashlib
 import json
 import re
-import unicodedata
-from pathlib import Path
 import sys
+import unicodedata
+from collections import Counter, defaultdict
+from contextlib import ExitStack
+from pathlib import Path
 
 import pymupdf as pdf
-from anchors import propose
-from pdfmarks import TextMap, SUPPORTED, copy_mark
 
-VERSION = "0.1.0"
+from anchors import propose
+from pdfmarks import SUPPORTED, TextMap, copy_mark
+
+VERSION = "0.2.0"
+PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
 
@@ -62,11 +64,18 @@ def preview(page, boxes):
                 round(box.height * zoom * 100 / image.height, 3),
             ]
         )
-    return dict(png=base64.b64encode(image.tobytes("png")).decode("ascii"), boxes=rects)
+    return {
+        "png": base64.b64encode(image.tobytes("png")).decode("ascii"),
+        "boxes": rects,
+    }
 
 
 def open_pdf(path, stack):
-    doc = stack.enter_context(pdf.open(path))
+    doc = stack.enter_context(
+        pdf.open(stream=path, filetype="pdf")
+        if isinstance(path, bytes)
+        else pdf.open(path)
+    )
     if not doc.is_pdf or doc.needs_pass or doc.is_encrypted or not doc.page_count:
         raise ValueError("Use a readable, unencrypted PDF with at least one page.")
     if doc.get_sigflags() > 0:
@@ -115,17 +124,17 @@ def analyze(old_doc, new_doc, images=True):
     for page in old_doc:
         for ann in page.annots():
             kind = ann.type[1]
-            row = dict(
-                id=str(len(items) + 1),
-                page=page.number + 1,
-                xref=ann.xref,
-                kind=kind,
-                comment=ann.info.get("content", ""),
-                quote=["", "", ""],
-                options=[],
-                status="unresolved",
-                reason="Unsupported annotation type",
-            )
+            row = {
+                "id": str(len(items) + 1),
+                "page": page.number + 1,
+                "xref": ann.xref,
+                "kind": kind,
+                "comment": ann.info.get("content", ""),
+                "quote": ["", "", ""],
+                "options": [],
+                "status": "unresolved",
+                "reason": "Unsupported annotation type",
+            }
             items.append(row)
             if kind not in SUPPORTED:
                 continue
@@ -153,14 +162,14 @@ def analyze(old_doc, new_doc, images=True):
                         row["status"] = "existing"
                         break
                     continue
-                item = dict(
-                    page=p + 1,
-                    span=[c.start, c.end],
-                    quote=new.snippet(c.start, c.end),
-                    exact=c.exact,
-                    left=round(c.left, 3),
-                    right=round(c.right, 3),
-                )
+                item = {
+                    "page": p + 1,
+                    "span": [c.start, c.end],
+                    "quote": new.snippet(c.start, c.end),
+                    "exact": c.exact,
+                    "left": round(c.left, 3),
+                    "right": round(c.right, 3),
+                }
                 if images:
                     item["image"] = preview(new_doc[p], rects)
                 row["options"].append(item)
@@ -182,7 +191,7 @@ def analyze(old_doc, new_doc, images=True):
 
 def plan_key(old_hash, new_hash, items):
     manifest = [
-        VERSION,
+        PLAN_VERSION,
         old_hash,
         new_hash,
         [[r["xref"], r["status"], [m["span"] for m in r["options"]]] for r in items],
@@ -201,6 +210,10 @@ def checked_choices(path, key, items):
     if path is None:
         return {r["id"]: 0 for r in items if r["status"] == "ready"}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return validate_choices(data, key, items)
+
+
+def validate_choices(data, key, items):
     if not isinstance(data, dict) or data.get("plan") != key:
         raise ValueError(
             "These decisions belong to different inputs or a different plan."
@@ -217,11 +230,38 @@ def checked_choices(path, key, items):
 
 def report(old_name, new_name, key, items):
     data = json.dumps(
-        dict(old=old_name, new=new_name, plan=key, items=items), ensure_ascii=True
+        {"old": old_name, "new": new_name, "plan": key, "items": items},
+        ensure_ascii=True,
     )
     data = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     template = Path(__file__).with_name("review.html").read_text(encoding="utf8")
     return template.replace("/*DATA*/null", data, 1).encode("utf8")
+
+
+def render_pdf(old_doc, new_doc, items, mapping, choices):
+    if not choices:
+        raise ValueError("No approved moves. Review the report and save decisions.")
+    added = []
+    for row in items:
+        if row["id"] not in choices:
+            continue
+        dest = row["options"][choices[row["id"]]]
+        p, rects = mapping.geometry(*dest["span"])
+        source_page = old_doc[row["page"] - 1]
+        source = source_page.load_annot(row["xref"])
+        target_page = new_doc[p]
+        result = copy_mark(target_page, source, rects)
+        added.append((p, result.xref, row["kind"], dest["span"]))
+    content = new_doc.tobytes(deflate=True)
+    with pdf.open(stream=content, filetype="pdf") as check:
+        for page_idx, xref, kind, span in added:
+            pg = check[page_idx]
+            a = pg.load_annot(xref)
+            if a.type[1] != kind or list(mapping.locate(page_idx, a.vertices)) != span:
+                raise ValueError(
+                    "Output geometry could not be verified. No file written."
+                )
+    return content
 
 
 def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
@@ -245,34 +285,8 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
             content = report(old_path.name, new_path.name, key, items)
         else:
             choices = checked_choices(decisions, key, items)
-            if not choices:
-                raise ValueError(
-                    "No approved moves. Review the report and save decisions."
-                )
-            added = []
-            for row in items:
-                if row["id"] not in choices:
-                    continue
-                dest = row["options"][choices[row["id"]]]
-                p, rects = mapping.geometry(*dest["span"])
-                source_page = old_doc[row["page"] - 1]
-                source = source_page.load_annot(row["xref"])
-                target_page = new_doc[p]
-                result = copy_mark(target_page, source, rects)
-                added.append((p, result.xref, row["kind"], dest["span"]))
-            content = new_doc.tobytes(deflate=True)
-            with pdf.open(stream=content, filetype="pdf") as check:
-                for page_idx, xref, kind, span in added:
-                    pg = check[page_idx]
-                    a = pg.load_annot(xref)
-                    if (
-                        a.type[1] != kind
-                        or list(mapping.locate(page_idx, a.vertices)) != span
-                    ):
-                        raise ValueError(
-                            "Output geometry could not be verified. No file written."
-                        )
-            counts["written"] = len(added)
+            content = render_pdf(old_doc, new_doc, items, mapping, choices)
+            counts["written"] = len(choices)
         if file_key(old_path) != old_hash or file_key(new_path) != new_hash:
             raise ValueError("An input changed during the run. Retry.")
         exclusive(out, content)

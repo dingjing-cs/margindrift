@@ -61,6 +61,8 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 .actions{position:sticky;bottom:0;z-index:1;background:white;border-radius:0 0 12px 0}
 #selection{margin-right:auto;font-weight:600;font-size:14px;min-width:120px;color:var(--pine)}
 #meter{font-size:14px;white-space:nowrap;font-weight:600}
+#language{padding:6px 9px;font-size:14px;background:transparent}
+:lang(zh-CN) blockquote{font:17px/1.7 "Songti SC","SimSun",serif}
 #next,#prev{padding:6px 11px;font-size:14px}
 .pages{gap:8px}
 #counter{font-size:13px;color:var(--mute)}
@@ -83,38 +85,40 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
   </div>
   <span id="files"></span>
   <span id="meter" aria-live="polite"></span>
+  <button id="language" type="button">中文</button>
+  <button id="back" data-zh="更换文件" hidden>Change files</button>
   <button class="primary" id="save" disabled>Save decisions</button>
 </header>
 <div class="layout">
   <nav aria-label="Annotations">
     <div class="line">
-      <strong>Annotations</strong>
+      <strong data-zh="批注">Annotations</strong>
       <select id="filter" aria-label="Filter annotations"></select>
     </div>
     <div id="queue"></div>
   </nav>
   <main>
     <div id="empty" hidden>
-      <h2>Nothing in this view</h2>
-      <p>Choose a different filter to see more annotations.</p>
-      <button id="showall">Show all</button>
+      <h2 data-zh="没有符合条件的批注">Nothing in this view</h2>
+      <p data-zh="试试其他筛选条件。">Choose a different filter to see more annotations.</p>
+      <button id="showall" data-zh="显示全部">Show all</button>
     </div>
     <article id="card">
       <div class="line">
         <div class="badge" id="state"></div>
         <div class="pages">
           <span id="counter"></span>
-          <button id="prev" aria-label="Previous annotation">Previous</button>
-          <button id="next" aria-label="Next annotation">Next</button>
+          <button id="prev" data-zh="上一条" aria-label="Previous annotation">Previous</button>
+          <button id="next" data-zh="下一条" aria-label="Next annotation">Next</button>
         </div>
       </div>
       <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
       <p id="comment" class="note" hidden></p>
       <p class="reason" id="reason"></p>
       <div class="compare">
-        <section><div class="line"><h2>Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
+        <section><div class="line"><h2 data-zh="原版">Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
         <section>
-          <div class="candidateHead"><h2>Revision</h2><span class="page" id="dstpage"></span></div>
+          <div class="candidateHead"><h2 data-zh="修订版">Revision</h2><span class="page" id="dstpage"></span></div>
           <div id="dst"></div>
           <div class="tabs" id="options" aria-label="Possible locations"></div>
         </section>
@@ -122,155 +126,336 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
     </article>
     <div class="actions" id="actions" hidden>
       <span role="status" id="selection"></span>
-      <button id="skip">Leave out</button>
-      <button class="primary" id="choose">Use this location</button>
+      <button id="skip" data-zh="不迁移">Leave out</button>
+      <button class="primary" id="choose" data-zh="采用此位置">Use this location</button>
     </div>
   </main>
 </div>
 <div class="end">
-  <p>Ready locations are selected initially. Check the excerpts before saving. Decisions apply only to these PDFs. Leaving this page discards unsaved changes.</p>
+  <p data-zh="已预选匹配明确的位置。保存前请核对片段。选择仅适用于这两份文件，离开页面会丢失未保存的更改。">Ready locations are selected initially. Check the excerpts before saving. Decisions apply only to these PDFs. Leaving this page discards unsaved changes.</p>
   <p role="status" id="feedback"></p>
 </div>
+<!--STUDIO-->
 <script>
 "use strict";
+let chinese = navigator.language.toLowerCase().startsWith("zh");
+const t = (en, zh) => (chinese ? zh : en);
+const pageName = (n) => t("Page " + n, "第 " + n + " 页");
+const translation = {
+  Highlight: "高亮",
+  Underline: "下划线",
+  Squiggly: "波浪线",
+  StrikeOut: "删除线",
+  "Invalid text range": "文字范围无效",
+  "Selection crosses a page break": "选区跨页",
+  "Non-horizontal text": "不支持倾斜或竖排文字",
+  "Unmapped character in PDF": "存在无法识别的字符",
+  "Selection splits a ligature": "选区切开了连字",
+  "Empty text geometry": "无法定位文字坐标",
+  "Missing markup quads": "缺少批注坐标",
+  "Skewed annotation": "批注区域倾斜",
+  "No selectable text under the markup": "批注下方没有可选择的文字",
+  "Discontinuous selection": "选区不连续",
+  "Unsupported selection length": "选区过长或为空",
+  "Too many identical occurrences": "同文片段过多",
+  "No supported destination": "未找到合适的落点",
+  "Selected text changed": "选中文字有改动",
+  "Similar passages compete": "有多处相似段落",
+  "Selection is very short": "选中文字太短",
+  "Surrounding text changed": "前后文有改动",
+  "Nearby number changed": "附近的数字有改动",
+  "Nearby negation changed": "附近的否定词有改动",
+  "Word boundaries changed": "分词或空格有改动",
+  "Exact text and distinct context": "文字相同，前后文足以区分位置",
+  "Several selections converge here": "多处批注指向同一个位置",
+  "Unsupported annotation type": "暂不支持这种批注",
+  "Matching annotation already present": "修订版已包含同一条批注",
+};
+const describe = (text) => (chinese && Object.hasOwn(translation, text) ? translation[text] : text);
+function localize() {
+  document.documentElement.lang = t("en", "zh-CN");
+  document.getElementById("language").textContent = t("中文", "English");
+  for (const el of document.querySelectorAll("[data-zh]")) {
+    el.dataset.en ??= el.textContent;
+    el.textContent = t(el.dataset.en, el.dataset.zh);
+  }
+  for (const [id, en, zh] of [
+    ["filter", "Filter annotations", "筛选批注"],
+    ["prev", "Previous annotation", "上一条批注"],
+    ["next", "Next annotation", "下一条批注"],
+    ["options", "Possible locations", "候选位置"],
+    ["original", "Original PDF", "原版 PDF"],
+    ["revision", "Revised PDF", "修订版 PDF"],
+  ])
+    document.getElementById(id)?.setAttribute("aria-label", t(en, zh));
+  window.dispatchEvent(new Event("reviewlanguage"));
+}
+document.getElementById("language").onclick = () => {
+  chinese = !chinese;
+  localize();
+};
+localize();
 const model = /*DATA*/null;
 if (model) start(model);
 
-function start(data) {
-  const $ = id => document.getElementById(id);
-  const labels = {ready:"Ready", review:"Check", unresolved:"Unresolved", existing:"Already present"};
-  const choices = new Map(data.items.filter(r => r.status==="ready").map(r=>[r.id,0]));
+function start(data, exportPdf, back) {
+  const $ = (id) => document.getElementById(id);
+  let labels;
+  const choices = new Map(data.items.filter((r) => r.status === "ready").map((r) => [r.id, 0]));
   const manual = new Set();
-  let current=0, candidate=0, changed=false;
-  let shown=data.items;
-  $("files").textContent = data.old+"  →  "+data.new;
+  let current = 0,
+    candidate = 0,
+    changed = false;
+  let shown = data.items;
+  $("files").textContent = data.old + "  →  " + data.new;
+  $("files").title = $("files").textContent;
+  $("feedback").textContent = "";
   $("save").disabled = false;
-  for(const [key,text] of Object.entries({all:"All",...labels})) {
-    const n = data.items.filter(r => key==="all" || r.status===key).length;
-    if(n) $("filter").add(new Option(text+" ("+n+")",key));
+  $("back").hidden = !back;
+  const saveLabel = () => (exportPdf ? t("Save new PDF", "保存新 PDF") : t("Save decisions", "保存选择"));
+  function translateReview() {
+    const previous = $("filter").value || "all";
+    $("filter").replaceChildren();
+    labels = {
+      ready: t("Ready", "可迁移"),
+      review: t("Check", "请核对"),
+      unresolved: t("Unresolved", "未定位"),
+      existing: t("Already present", "已存在"),
+    };
+    $("save").textContent = saveLabel();
+    for (const [key, text] of Object.entries({ all: t("All", "全部"), ...labels })) {
+      const n = data.items.filter((r) => key === "all" || r.status === key).length;
+      if (n) $("filter").add(new Option(text + " (" + n + ")", key));
+    }
+    $("filter").value = previous;
+    $("feedback").textContent = changed ? t("Changes not saved", "尚未保存") : "";
+    render();
   }
-  function node(tag,text,cls) {
-    const el=document.createElement(tag);
-    if(text!==undefined) el.textContent=text;
-    if(cls) el.className=cls;
+  window.addEventListener("reviewlanguage", translateReview);
+  function node(tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text !== undefined) el.textContent = text;
+    if (cls) el.className = cls;
     return el;
   }
   function excerpt(target, row) {
-    const box=$(target);
+    const box = $(target);
     box.replaceChildren();
-    $(target+"page").textContent = row ? "Page "+row.page : "";
+    $(target + "page").textContent = row ? pageName(row.page) : "";
     if (!row) {
-      const msg = shown[current].status==="existing" ? "This note is already present. No copy will be added." :
-        "No reliable destination. Keep the original note and check the revision manually.";
+      const msg =
+        shown[current].status === "existing"
+          ? t("This note is already present. No copy will be added.", "已有相同批注，无需再次添加。")
+          : t(
+              "No reliable destination. Keep the original note and check the revision manually.",
+              "没有找到可靠位置。请保留原批注并手动检查修订版。",
+            );
       const p = node("p", msg);
-      p.id="fallback";
+      p.id = "fallback";
       box.append(p);
       return;
     }
-    if(row.image) {
-      const fig=node("figure");
-      const img=node("img");
-      img.alt="Excerpt from page "+row.page;
-      img.src="data:image/png;base64,"+row.image.png;
+    if (row.image) {
+      const fig = node("figure");
+      const img = node("img");
+      img.alt = t("Excerpt from page " + row.page, pageName(row.page) + "截取片段");
+      img.src = "data:image/png;base64," + row.image.png;
       fig.append(img);
-      for(const [x,y,w,h] of row.image.boxes) {
-        const overlay=node("i");
-        Object.assign(overlay.style,{left:x+"%",top:y+"%",width:w+"%",height:h+"%"});
+      for (const [x, y, w, h] of row.image.boxes) {
+        const overlay = node("i");
+        Object.assign(overlay.style, { left: x + "%", top: y + "%", width: w + "%", height: h + "%" });
         fig.append(overlay);
       }
       box.append(fig);
     }
-    const q=node("blockquote");
-    const [l,t,r]=row.quote;
-    q.append(l ? "…"+l+" ":"",node("mark",t || "(no readable selection)"),r ? " "+r+"…" : "");
+    const q = node("blockquote");
+    const [l, selected, r] = row.quote;
+    const cjk = /[\u3000-\u9fff\uff00-\uffef]/;
+    const sep = (a, b) => (cjk.test(a.slice(-1) + b[0]) ? "" : " ");
+    q.append(
+      l ? "…" + l + sep(l, selected) : "",
+      node("mark", selected || t("(no readable selection)", "（没有可读选区）")),
+      r ? sep(selected, r) + r + "…" : "",
+    );
     box.append(q);
-    if (target==="dst") {
-      const kind = row.exact ? "Same normalized text" : "Changed text";
-      box.append(node("p",kind+" · Context match "+Math.round(row.left*100)+"% before, "+Math.round(row.right*100)+"% after","small"));
+    if (target === "dst") {
+      const kind = row.exact
+        ? chinese
+          ? "规范化后文字相同"
+          : "Same normalized text"
+        : chinese
+          ? "文字有改动"
+          : "Changed text";
+      const before = Math.round(row.left * 100) + "%",
+        after = Math.round(row.right * 100) + "%";
+      box.append(
+        node(
+          "p",
+          kind +
+            (chinese
+              ? " · 前文相似度 " + before + "，后文相似度 " + after
+              : " · Context match " + before + " before, " + after + " after"),
+          "small",
+        ),
+      );
     }
   }
   function navigate(i) {
-    current=i;
-    candidate=choices.get(shown[i]?.id) ?? 0;
+    current = i;
+    candidate = choices.get(shown[i]?.id) ?? 0;
     render();
-    const tile=$("queue").children[current];
+    const tile = $("queue").children[current];
     if (tile) {
-      const queue=$("queue");
-      const rect=tile.getBoundingClientRect(), parent=queue.getBoundingClientRect();
-      if(rect.top<parent.top || rect.bottom>parent.bottom) queue.scrollTop+=rect.top-parent.top;
-      if(rect.left<parent.left || rect.right>parent.right) queue.scrollLeft+=rect.left-parent.left;
+      const queue = $("queue");
+      const rect = tile.getBoundingClientRect(),
+        parent = queue.getBoundingClientRect();
+      if (rect.top < parent.top || rect.bottom > parent.bottom) queue.scrollTop += rect.top - parent.top;
+      if (rect.left < parent.left || rect.right > parent.right)
+        queue.scrollLeft += rect.left - parent.left;
     }
   }
-  function render(){
+  function render() {
     $("queue").replaceChildren();
-    $("meter").textContent = choices.size+" of "+data.items.length+" selected";
-    shown.forEach((row,i)=>{
-      const btn=node("button",undefined,"entry");
-      const status=manual.has(row.id) ? (choices.has(row.id) ? "Selected" : "Left out") : labels[row.status];
-      btn.setAttribute("aria-current",String(i===current));
-      btn.append(node("span","p. "+row.page,"page"),node("span",status,"badge "+row.status),
-        node("strong",row.quote[1]||row.kind),node("span",row.comment||row.reason,"summary"));
-      btn.onclick=()=>navigate(i);
+    $("meter").textContent = t(
+      choices.size + " of " + data.items.length + " selected",
+      "已选 " + choices.size + " / " + data.items.length + " 条",
+    );
+    $("save").disabled = !!exportPdf && !choices.size;
+    shown.forEach((row, i) => {
+      const btn = node("button", undefined, "entry");
+      const status = manual.has(row.id)
+        ? choices.has(row.id)
+          ? t("Selected", "已选")
+          : t("Left out", "不迁移")
+        : labels[row.status];
+      btn.setAttribute("aria-current", String(i === current));
+      btn.append(
+        node("span", t("p. " + row.page, pageName(row.page)), "page"),
+        node("span", status, "badge " + row.status),
+        node("strong", row.quote[1] || describe(row.kind)),
+        node("span", row.comment || describe(row.reason), "summary"),
+      );
+      btn.onclick = () => navigate(i);
       $("queue").append(btn);
     });
-    const r=shown[current];
-    $("empty").hidden=!!r;
-    $("card").hidden=$("actions").hidden=!r;
-    if(!r)return;
-    $("counter").textContent=(current+1)+" / "+shown.length;
-    $("prev").disabled=current===0;
-    $("next").disabled=current===shown.length-1;
-    $("headline").textContent=r.quote[1].length>110 ? r.quote[1].slice(0,106)+"…" : (r.quote[1] || r.kind);
-    $("state").textContent=labels[r.status]+" · "+r.kind;
-    $("state").className="badge "+r.status;
-    $("comment").hidden=!r.comment;
-    $("comment").textContent=r.comment;
-    $("reason").textContent=r.reason;
-    excerpt("src",r);
-    excerpt("dst",r.options[candidate]);
+    const r = shown[current];
+    $("empty").hidden = !!r;
+    $("card").hidden = $("actions").hidden = !r;
+    if (!r) return;
+    $("counter").textContent = current + 1 + " / " + shown.length;
+    $("prev").disabled = current === 0;
+    $("next").disabled = current === shown.length - 1;
+    $("headline").textContent =
+      r.quote[1].length > 110 ? r.quote[1].slice(0, 106) + "…" : r.quote[1] || describe(r.kind);
+    $("state").textContent = labels[r.status] + " · " + describe(r.kind);
+    $("state").className = "badge " + r.status;
+    $("comment").hidden = !r.comment;
+    $("comment").textContent = r.comment;
+    $("reason").textContent = describe(r.reason);
+    excerpt("src", r);
+    excerpt("dst", r.options[candidate]);
     $("options").replaceChildren();
-    if(r.options.length>1) r.options.forEach((o,i)=>{
-      const tab=node("button","Option "+(i+1)+" · p. "+o.page);
-      tab.setAttribute("aria-pressed",String(i===candidate));
-      tab.onclick=()=>{candidate=i;render();};
-      $("options").append(tab);
-    });
-    const chosen=choices.get(r.id);
-    $("selection").textContent=chosen===undefined?"Excluded from export":"Selected · option "+(chosen+1)+" on page "+r.options[chosen].page;
-    $("choose").disabled=chosen===candidate || !r.options.length;
-    $("skip").disabled=chosen===undefined;
+    if (r.options.length > 1)
+      r.options.forEach((o, i) => {
+        const tab = node(
+          "button",
+          t("Option " + (i + 1) + " · p. " + o.page, "位置 " + (i + 1) + " · " + pageName(o.page)),
+        );
+        tab.setAttribute("aria-pressed", String(i === candidate));
+        tab.onclick = () => {
+          candidate = i;
+          render();
+        };
+        $("options").append(tab);
+      });
+    const chosen = choices.get(r.id);
+    $("selection").textContent =
+      chosen === undefined
+        ? t("Excluded from export", "未选中，不会导出")
+        : t(
+            "Selected · option " + (chosen + 1) + " on page " + r.options[chosen].page,
+            "已选位置 " + (chosen + 1) + " · " + pageName(r.options[chosen].page),
+          );
+    $("choose").disabled = chosen === candidate || !r.options.length;
+    $("skip").disabled = chosen === undefined;
   }
-  function filter(){
-    shown=data.items.filter(r=>$("filter").value==="all" || $("filter").value===r.status);
+  function filter() {
+    shown = data.items.filter((r) => $("filter").value === "all" || $("filter").value === r.status);
     navigate(0);
   }
-  function update(include){
-    const id=shown[current].id;
-    if(include) choices.set(id,candidate); else choices.delete(id);
+  function update(include) {
+    const id = shown[current].id;
+    if (include) choices.set(id, candidate);
+    else choices.delete(id);
     manual.add(id);
-    changed=true;
-    $("feedback").textContent="Changes not saved";
+    changed = true;
+    $("feedback").textContent = t("Changes not saved", "尚未保存");
     render();
   }
-  $("filter").onchange=filter;
-  $("showall").onclick=()=>{$("filter").value="all";filter();};
-  $("prev").onclick=()=>navigate(current-1);
-  $("next").onclick=()=>navigate(current+1);
-  $("choose").onclick=()=>update(true);
-  $("skip").onclick=()=>update(false);
-  $("save").onclick=()=>{
-    const body=JSON.stringify({plan:data.plan,choices:Object.fromEntries(choices)},null,2);
-    const url=URL.createObjectURL(new Blob([body],{type:"application/json"}));
-    const link=node("a");
-    link.href=url;
-    link.download="decisions.json";
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-    changed=false;
-    $("feedback").textContent="Use decisions.json with the apply command.";
+  $("filter").onchange = filter;
+  $("showall").onclick = () => {
+    $("filter").value = "all";
+    filter();
   };
-  window.addEventListener("beforeunload",e=>{if(changed){e.preventDefault();e.returnValue="";}});
-  navigate(0);
+  $("prev").onclick = () => navigate(current - 1);
+  $("next").onclick = () => navigate(current + 1);
+  $("choose").onclick = () => update(true);
+  $("skip").onclick = () => update(false);
+  const beforeLeave = (e) => {
+    if (changed) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  };
+  window.addEventListener("beforeunload", beforeLeave);
+  $("back").onclick = () => {
+    if (
+      changed &&
+      !confirm(t("Discard unsaved choices and change files?", "放弃未保存的选择并更换文件？"))
+    )
+      return;
+    window.removeEventListener("beforeunload", beforeLeave);
+    back();
+  };
+  $("save").onclick = async () => {
+    const body = JSON.stringify({ plan: data.plan, choices: Object.fromEntries(choices) }, null, 2);
+    if (exportPdf) {
+      const workspace = document.querySelector(".layout");
+      workspace.inert = $("save").disabled = $("back").disabled = $("language").disabled = true;
+      $("save").textContent = t("Verifying…", "核验中…");
+      $("feedback").textContent = t(
+        "Checking the PDF and selected passages…",
+        "正在核对 PDF 和选定的段落…",
+      );
+      try {
+        await exportPdf(body);
+        changed = false;
+        $("feedback").textContent = t(
+          "Downloading a new PDF with " + choices.size + " added annotations.",
+          "已请求下载新 PDF，新增 " + choices.size + " 条批注。",
+        );
+      } catch (error) {
+        $("feedback").textContent = error.message;
+      } finally {
+        workspace.inert = $("save").disabled = $("back").disabled = $("language").disabled = false;
+        $("save").textContent = saveLabel();
+        $("feedback").scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+    const link = node("a");
+    link.href = url;
+    link.download = "decisions.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    changed = false;
+    $("feedback").textContent = t(
+      "Use decisions.json with the apply command.",
+      "请将 decisions.json 交给 apply 命令。",
+    );
+  };
+  translateReview();
 }
 </script>
 </body>

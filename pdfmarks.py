@@ -3,6 +3,7 @@
 import unicodedata
 from dataclasses import dataclass
 from itertools import groupby
+
 import pymupdf as pdf
 
 SUPPORTED = {
@@ -11,6 +12,10 @@ SUPPORTED = {
     "Squiggly": "add_squiggly_annot",
     "StrikeOut": "add_strikeout_annot",
 }
+
+
+def east_asian(ch):
+    return unicodedata.east_asian_width(ch) in ("W", "F")
 
 
 @dataclass(frozen=True)
@@ -90,7 +95,16 @@ class TextMap:
         for g in self.glyphs[max(a, 0) : b]:
             if g is last:
                 continue
-            if g.space and parts:
+            # A physical line break between CJK glyphs is not a word boundary.
+            if (
+                g.space
+                and parts
+                and not (
+                    g.line != last.line
+                    and east_asian(g.text[0])
+                    and east_asian(last.text[-1])
+                )
+            ):
                 parts.append(" ")
             parts.append(g.text)
             last = g
@@ -146,7 +160,26 @@ class TextMap:
         return start, end
 
     def snippet(self, a, b):
-        return [self.read(a - 54, a), self.read(a, b), self.read(b, b + 54)]
+        page = self.glyphs[a].page
+        lo, hi = self.starts[page : page + 2]
+        left, right = max(lo, a - 54), min(hi, b + 54)
+
+        def inside_word(i):
+            before, after = self.glyphs[i - 1], self.glyphs[i]
+            return (
+                not after.space
+                and before.text[-1].isalnum()
+                and after.text[0].isalnum()
+                and not east_asian(before.text[-1])
+                and not east_asian(after.text[0])
+            )
+
+        # Finish partial words at the edges without pulling in a long URL.
+        while left > max(lo, a - 72) and inside_word(left):
+            left -= 1
+        while right < min(hi, b + 72) and inside_word(right):
+            right += 1
+        return [self.read(left, a), self.read(a, b), self.read(b, right)]
 
 
 def copy_mark(page, source, rectangles):

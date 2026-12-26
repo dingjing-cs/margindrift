@@ -1,0 +1,236 @@
+<!-- Local launcher inserted by studio.py. Standalone reviews never include this panel. -->
+<style>
+body:has(#launch:not([hidden])) > :is(.layout,.end){display:none}
+body:has(#launch:not([hidden])) > header :is(#meter,#save){display:none}
+#launch{max-width:994px;margin:clamp(8px,6vh,86px) auto 44px;padding:0 clamp(14px,3.2vw,52px)}
+#launch h1{font:normal clamp(32px,4.2vw,56px)/1.12 Georgia,Cambria,serif;letter-spacing:-.035em;margin:0 0 16px;text-wrap:balance}
+:lang(zh-CN) #lead{font:600 clamp(30px,4vw,48px)/1.3 "Microsoft YaHei",system-ui,sans-serif}
+#launch h1 em{font-style:inherit;background:linear-gradient(transparent 62%,var(--mark) 62% 89%,transparent 89%)}
+#intro{font-size:17px;line-height:1.55;color:var(--mute);max-width:65ch}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:18px;position:relative;margin:30px 0 18px;border:none;padding:0;min-width:0}
+.drop{min-width:0;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:start;padding:clamp(18px,2.4vw,32px);background:white;position:relative;cursor:pointer}
+.drop:hover,.drop.over,.drop:focus-within{outline:2px solid var(--pine);outline-offset:1px}
+.drop.selected{box-shadow:inset 0 4px var(--pine)}
+.drop svg{width:48px;height:56px;margin-bottom:19px}
+.drop strong{font-size:20px;letter-spacing:-.45px}
+.drop .pick{margin-top:20px;color:var(--pine);font-weight:650;max-width:100%;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:4px}
+.drop .info{font-size:14px;color:var(--mute);margin-top:4px}
+.drop input{position:absolute;inset:0;opacity:0;height:100%;width:100%;cursor:pointer}
+#controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#controls label{display:flex;align-items:center;gap:6px;font-size:14px;margin-right:auto}
+#controls input{accent-color:var(--pine);height:17px;width:17px;margin:0}
+#activity{margin:14px 0;min-height:23px;font-weight:600;color:var(--pine)}
+#activity.problem{color:var(--amber)}
+#launch footer{border-top:1px solid var(--line);padding-top:16px;color:var(--mute);font-size:14px}
+#launch footer p+p{margin-top:8px}
+#feedback:not(:empty){padding:8px 0;overflow-wrap:anywhere}
+@media(max-width:660px){
+  #pair{grid-template-columns:1fr;gap:12px;margin-top:22px}
+  .drop{padding-left:78px}.drop svg{position:absolute;left:17px;top:20px;width:42px}
+  .drop .pick{margin-top:8px}.drop strong{font-size:17px}
+  #controls label{width:100%;margin-bottom:5px}#controls button{flex:1}
+}
+</style>
+<section id="launch" aria-labelledby="lead">
+  <h1 id="lead"><span data-zh="把">Move your </span><em data-zh="高亮批注">highlights</em><span data-zh="带到新版 PDF"> to a revised PDF</span></h1>
+  <p id="intro" data-zh="选择带批注的原版和修订版。逐条核对前后文，把想保留的笔记写入新副本。">Choose an annotated PDF and its revision. Compare passages before saving the notes you want to keep.</p>
+  <fieldset id="pair" aria-label="PDF files">
+    <label class="drop">
+      <svg aria-hidden="true" viewBox="0 0 48 56">
+        <path d="M4 1h27l13 13v39H4Z" stroke="#0e625d" stroke-width="2" fill="#eff4f3"/>
+        <path d="M31 1v13h13" stroke="#0e625d" stroke-width="2" fill="none"/>
+        <path d="M9 29h28" stroke="#ffe674" stroke-width="7"/>
+        <path d="M11 20h20M11 29h23M11 38h15" stroke="#192e35" stroke-width="2"/>
+      </svg>
+      <strong data-zh="原版 PDF">Original PDF</strong>
+      <span class="info" data-zh="包含嵌入的高亮、下划线等文字批注">With embedded text markup and notes</span>
+      <span class="pick">Choose or drop a PDF</span>
+      <input id="original" type="file" accept=".pdf,application/pdf" aria-label="Original PDF">
+    </label>
+    <label class="drop">
+      <svg aria-hidden="true" viewBox="0 0 48 56">
+        <path d="M4 1h27l13 13v39H4Z" stroke="#0e625d" stroke-width="2" fill="#eff4f3"/>
+        <path d="M31 1v13h13" stroke="#0e625d" stroke-width="2" fill="none"/>
+        <path d="M11 20h21M11 29h15M11 38h11" stroke="#192e35" stroke-width="2"/>
+        <circle cx="36" cy="42" r="11" fill="#0e625d"/>
+        <path d="M36 36v12M30 42h12" stroke="white" stroke-width="2"/>
+      </svg>
+      <strong data-zh="修订版 PDF">Revised PDF</strong>
+      <span class="info" data-zh="文字可选中，页码和排版可以有变化">With selectable text, even if pages moved</span>
+      <span class="pick">Choose or drop a PDF</span>
+      <input id="revision" type="file" accept=".pdf,application/pdf" aria-label="Revised PDF">
+    </label>
+  </fieldset>
+  <div id="controls">
+    <label><input id="lite" type="checkbox"><span data-zh="仅显示文字，省略页面截图">Text only, without page previews</span></label>
+    <button id="sample" data-zh="试用示例">Try the example</button>
+    <button id="compare" data-zh="开始比对" class="primary" disabled>Compare PDFs</button>
+  </div>
+  <p id="activity" role="status"></p>
+  <footer>
+    <p data-zh="文件只在本机处理。请使用可信、无签名的 PDF，每份不超过 32 MiB 和 200 页。">Runs on your computer. Both files stay local. Use trusted, unsigned PDFs up to 32 MiB and 200 pages each.</p>
+    <p data-zh="使用 Zotero 时，请先导出带批注的 PDF。批注在 61 至 500 条之间时，请勾选仅显示文字。">Reading in Zotero? Export the original PDF with annotations first. For 61–500 annotations, select text only.</p>
+  </footer>
+</section>
+<script>
+"use strict";
+document.addEventListener("DOMContentLoaded", () => {
+  const byId = (id) => document.getElementById(id);
+  const key = location.hash.slice(1) || sessionStorage.getItem("studio");
+  if (location.hash) {
+    sessionStorage.setItem("studio", key);
+    history.replaceState(null, "", location.pathname);
+  }
+  const fields = [byId("original"), byId("revision")];
+  const pair = [null, null];
+  const status = byId("activity");
+  const error = (msg) => {
+    status.textContent = msg;
+    status.className = "problem";
+  };
+  const hint = () => t("Choose or drop a PDF", "选择或拖入 PDF");
+  function translateLaunch() {
+    if (!byId("launch").hidden) byId("files").textContent = t("Local studio", "本机工作台");
+    fields.forEach((el, i) => {
+      if (!pair[i]) el.closest("label").querySelector(".pick").textContent = hint();
+    });
+    sessionStorage.setItem("language", document.documentElement.lang);
+  }
+  if (sessionStorage.getItem("language")) {
+    chinese = sessionStorage.getItem("language") === "zh-CN";
+    localize();
+  }
+  translateLaunch();
+  window.addEventListener("reviewlanguage", translateLaunch);
+  if (!key) {
+    error(
+      t(
+        "Open the private link printed by studio.py to start.",
+        "请使用 studio.py 在终端显示的专用链接打开工作台。",
+      ),
+    );
+    byId("pair").disabled = byId("sample").disabled = true;
+    return;
+  }
+  function busy(value) {
+    byId("pair").disabled =
+      byId("lite").disabled =
+      byId("sample").disabled =
+      byId("language").disabled =
+        value;
+    byId("compare").disabled = value || !pair.every(Boolean);
+  }
+  function select(index, file) {
+    if (!file) return;
+    const box = fields[index].closest("label");
+    const ok = file.size > 0 && file.size <= 32 * 1024 * 1024 && /\.pdf$/i.test(file.name);
+    pair[index] = ok ? file : null;
+    box.querySelector(".pick").textContent = ok ? file.name : hint();
+    box.classList.toggle("selected", ok);
+    status.textContent = "";
+    if (!ok) error(t("Choose a non-empty PDF up to 32 MiB.", "请选取不超过 32 MiB 的非空 PDF 文件。"));
+    busy(false);
+  }
+  fields.forEach((field, i) => {
+    field.onchange = () => select(i, field.files[0]);
+    const box = field.closest("label");
+    box.ondragover = (e) => {
+      e.preventDefault();
+      if (!byId("pair").disabled) box.classList.add("over");
+    };
+    box.ondragleave = () => box.classList.remove("over");
+    box.ondrop = (e) => {
+      e.preventDefault();
+      box.classList.remove("over");
+      if (byId("pair").disabled) return;
+      if (e.dataTransfer.files.length !== 1)
+        return error(t("Drop one PDF in each area.", "每次请在一个区域拖入一份 PDF。"));
+      select(i, e.dataTransfer.files[0]);
+    };
+  });
+  async function request(files, action, choices = "") {
+    const lengths = new DataView(new ArrayBuffer(8));
+    files.forEach((file, i) => lengths.setUint32(i * 4, file.size));
+    let response;
+    try {
+      response = await fetch(action, {
+        method: "POST",
+        redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + key },
+        body: new Blob([lengths, ...files, choices], { type: "application/octet-stream" }),
+      });
+    } catch {
+      throw Error(
+        t(
+          "Cannot read this pair. If you changed a file, select it again. Keep studio.py running.",
+          "无法读取。请确认工作台仍在运行，如文件有改动，请重新选择。",
+        ),
+      );
+    }
+    if (!response.ok) {
+      const msg = await response.text();
+      const errors = {
+        "No embedded annotations in the first PDF. Export it with annotations first.":
+          "原版 PDF 中没有批注。请先导出带批注的版本。",
+        "Choose text only for more than 60 annotations.": "批注超过 60 条，请勾选仅显示文字。",
+        "Use the command line for documents over 200 pages.": "文件超过 200 页，请使用命令行版。",
+        "Use the command line for more than 500 annotations.": "批注超过 500 条，请使用命令行版。",
+        "The destination has no selectable text. Run OCR first.":
+          "修订版没有可选中的文字。请先进行文字识别。",
+        "Use a readable, unencrypted PDF with at least one page.": "请选择可打开且未加密的 PDF。",
+        "Use an unsigned working copy. Signed documents are not supported.": "请使用未签名的工作副本。",
+        "Could not process this pair. Check the PDFs or try the CLI.":
+          "无法处理这两份文件。请检查 PDF，或尝试命令行版。",
+        "Reopen the private link printed by the studio.": "请重新打开工作台提供的专用链接。",
+      };
+      throw Error(chinese && Object.hasOwn(errors, msg) ? errors[msg] : msg);
+    }
+    return response;
+  }
+  async function demo(name) {
+    const res = await fetch("/" + name, { redirect: "error" });
+    if (!res.ok)
+      throw Error(
+        t("Could not load the sample. Check the installation.", "未能加载示例，请确认文件完整。"),
+      );
+    return new File([await res.blob()], name, { type: "application/pdf" });
+  }
+  async function compare(sample) {
+    busy(true);
+    status.className = "";
+    status.textContent = t(
+      "Finding the selected text and comparing surrounding passages…",
+      "正在定位批注并比对前后文…",
+    );
+    try {
+      const files = sample ? await Promise.all([demo("notes.pdf"), demo("revision.pdf")]) : pair.slice();
+      const response = await request(files, byId("lite").checked ? "/text" : "/plan");
+      const plan = await response.json();
+      plan.old = files[0].name;
+      plan.new = files[1].name;
+      async function exportPdf(body) {
+        const response = await request(files, "/apply", body);
+        const blob = await response.blob();
+        if (blob.type !== "application/pdf") throw Error("The studio did not return a PDF.");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = files[1].name.replace(/\.pdf$/i, "") + "-reviewed.pdf";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      }
+      start(plan, exportPdf, () => location.reload());
+      byId("language").disabled = false;
+      byId("launch").hidden = true;
+      window.scrollTo(0, 0);
+      byId("filter").focus({ preventScroll: true });
+    } catch (err) {
+      error(err.message);
+      busy(false);
+    }
+  }
+  byId("sample").onclick = () => compare(true);
+  byId("compare").onclick = () => compare(false);
+});
+</script>

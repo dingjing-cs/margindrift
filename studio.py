@@ -1,0 +1,223 @@
+"""Review two local PDFs in a browser and download a separate annotated copy."""
+
+import argparse
+import hmac
+import json
+import secrets
+import struct
+import subprocess
+import sys
+import threading
+import webbrowser
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+FILE_LIMIT = 32 * 1024 * 1024
+CHOICE_LIMIT = 65536
+MAX_BODY = 8 + 2 * FILE_LIMIT + CHOICE_LIMIT
+SAMPLES = {"/notes.pdf", "/revision.pdf"}
+
+
+def unpack(body, apply):
+    """Two big-endian lengths, two PDFs and, only for export, UTF-8 decisions."""
+    if len(body) < 8:
+        raise ValueError("Missing files.")
+    a, b = struct.unpack_from(">II", body)
+    if not (0 < a <= FILE_LIMIT and 0 < b <= FILE_LIMIT):
+        raise ValueError("Select two PDFs, up to 32 MiB each.")
+    rest = len(body) - 8 - a - b
+    if rest < 0 or rest > CHOICE_LIMIT or apply != bool(rest):
+        raise ValueError("Incomplete input or decisions.")
+    old, new = body[8 : 8 + a], body[8 + a : 8 + a + b]
+    if any(b"%PDF-" not in buf[:1024] for buf in (old, new)):
+        raise ValueError("Both files must be PDFs.")
+    return old, new, json.loads(body[-rest:].decode("utf-8")) if apply else None
+
+
+def process(body, action):
+    # Run in a short-lived process. No PDF handles or session state cross requests.
+    from margindrift import (
+        analyze,
+        digest,
+        open_pdf,
+        plan_key,
+        render_pdf,
+        validate_choices,
+    )
+
+    apply = action == "/apply"
+    old, new, decisions = unpack(body, apply)
+    with ExitStack() as stack:
+        src, dst = open_pdf(old, stack), open_pdf(new, stack)
+        if max(len(src), len(dst)) > 200:
+            raise ValueError("Use the command line for documents over 200 pages.")
+        count = sum(1 for page in src for _ in page.annots())
+        if not count:
+            raise ValueError(
+                "No embedded annotations in the first PDF. Export it with annotations first."
+            )
+        if count > 500:
+            raise ValueError("Use the command line for more than 500 annotations.")
+        if count > 60 and action == "/plan":
+            raise ValueError("Choose text only for more than 60 annotations.")
+        items, mapping = analyze(src, dst, images=action == "/plan")
+        key = plan_key(digest(old), digest(new), items)
+        if apply:
+            choices = validate_choices(decisions, key, items)
+            return render_pdf(src, dst, items, mapping, choices)
+        return json.dumps({"items": items, "plan": key}).encode()
+
+
+def worker(action):
+    try:
+        result = process(sys.stdin.buffer.read(MAX_BODY + 1), action)
+    except (UnicodeError, json.JSONDecodeError, RecursionError):
+        sys.stdout.buffer.write(b"Invalid decision data.")
+        return 2
+    except ValueError as exc:
+        sys.stdout.buffer.write(str(exc).encode("utf-8")[:512])
+        return 2
+    sys.stdout.buffer.write(result)
+    return 0
+
+
+def home():
+    review = (ROOT / "review.html").read_text(encoding="utf-8")
+    panel = (ROOT / "studio.html").read_text(encoding="utf-8")
+    return (
+        review.replace("<!--STUDIO-->", panel, 1)
+        .replace("default-src 'none';", "default-src 'none'; connect-src 'self';", 1)
+        .replace("MarginDrift · Review", "MarginDrift · Local studio", 1)
+        .encode("utf-8")
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MarginDrift"
+    sys_version = ""
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, content, mime="text/plain; charset=utf-8"):
+        if isinstance(content, str):
+            content = content.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if mime == "application/pdf":
+            self.send_header("Content-Disposition", "attachment")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def allowed(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        return (
+            self.headers.get("Host") == host
+            and self.headers.get("Origin", "http://" + host) == "http://" + host
+        )
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.send(403, "Invalid host or origin.")
+        if self.path == "/":
+            return self.send(200, home(), "text/html; charset=utf-8")
+        if self.path in SAMPLES:
+            return self.send(
+                200, (ROOT / self.path[1:]).read_bytes(), "application/pdf"
+            )
+        self.send(404, "Not found.")
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.send(403, "Invalid host or origin.")
+        if self.path not in ("/plan", "/text", "/apply"):
+            return self.send(404, "Not found.")
+        auth = self.headers.get("Authorization", "")
+        if not auth.isascii() or not hmac.compare_digest(
+            auth, "Bearer " + self.server.key
+        ):
+            return self.send(401, "Reopen the private link printed by the studio.")
+        if self.headers.get_content_type() != "application/octet-stream":
+            return self.send(415, "Expected a binary PDF pair.")
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if not 8 <= size <= MAX_BODY:
+            return self.send(413, "Invalid size. Each PDF must be 32 MiB or smaller.")
+        if not self.server.busy.acquire(blocking=False):
+            return self.send(409, "Another comparison is running. Try again shortly.")
+        try:
+            body = self.rfile.read(size)
+            if len(body) != size:
+                return self.send(400, "Incomplete PDF pair.")
+            result = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "studio.py"), "--worker", self.path],
+                input=body,
+                capture_output=True,
+                timeout=120,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return self.send(408, "Comparison timed out. Try text only or use the CLI.")
+        finally:
+            self.server.busy.release()
+        if result.returncode == 2 and result.stdout:
+            return self.send(400, result.stdout)
+        if result.returncode or not result.stdout:
+            return self.send(
+                422, "Could not process this pair. Check the PDFs or try the CLI."
+            )
+        mime = "application/pdf" if self.path == "/apply" else "application/json"
+        self.send(200, result.stdout, mime)
+
+
+def serve():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.key = secrets.token_urlsafe(24)
+    server.busy = threading.Lock()
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Print the private link without opening a tab",
+    )
+    parser.add_argument(
+        "--worker", choices=["/plan", "/text", "/apply"], help=argparse.SUPPRESS
+    )
+    args = parser.parse_args()
+    if args.worker:
+        return worker(args.worker)
+    with serve() as server:
+        link = f"http://127.0.0.1:{server.server_port}/#{server.key}"
+        print(
+            "MarginDrift | Keep this link private | Ctrl+C stops the studio", flush=True
+        )
+        print(link, flush=True)
+        if not args.no_browser:
+            webbrowser.open(link)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("Studio closed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,9 +1,9 @@
 """Run with python -m unittest. All PDFs are generated locally."""
 
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 import pymupdf as pdf
 
@@ -83,7 +83,7 @@ class PdfReview(unittest.TestCase):
 
     def apply(self, choices, plan):
         self.decisions.write_text(
-            json.dumps(dict(plan=plan, choices=choices)), encoding="utf8"
+            json.dumps({"plan": plan, "choices": choices}), encoding="utf8"
         )
         return run(self.old, self.new, self.out, apply=True, decisions=self.decisions)
 
@@ -184,6 +184,32 @@ class PdfReview(unittest.TestCase):
             self.assertEqual(marks[0]["status"], "ready")
             self.assertEqual(marks[0]["options"][0]["page"], 2)
             self.assertEqual(marks[0]["comment"], "请核对中文批注")
+            self.assertEqual(marks[0]["quote"][1], "环境数据当天的观测")
+
+    def test_chinese_notes_follow_reordered_pages(self):
+        south = "南岸观测组每天出发前会检查记录本、电池和工具箱。备用传感器需要先擦干外壳再放回有编号的防潮袋中，最后记录本次维护时间。"
+        north = "北岸的现场观测员准备检查所有测量设备。备用传感器和标定液分开放置，以防海水污染端口。每周三例行检查盐度。"
+        with pdf.open() as a, pdf.open() as b:
+            for doc, rows in [(a, [south, north]), (b, [north, south])]:
+                for text in rows:
+                    page = doc.new_page(width=580, height=350)
+                    page.insert_textbox(
+                        pdf.Rect(40, 90, 525, 310),
+                        text,
+                        fontsize=13,
+                        fontname="china-s",
+                    )
+                    if doc is a:
+                        ann = page.add_highlight_annot(page.search_for("备用传感器"))
+                        ann.set_info(content="复查" + text[:2])
+                        ann.update()
+            marks, _ = analyze(a, b, images=False)
+            self.assertEqual([row["status"] for row in marks], ["ready", "ready"])
+            self.assertEqual([row["options"][0]["page"] for row in marks], [2, 1])
+            self.assertEqual(["".join(row["quote"]) for row in marks], [south, north])
+            self.assertEqual(
+                ["".join(row["options"][0]["quote"]) for row in marks], [south, north]
+            )
 
     def test_sticky_note_and_empty_scan(self):
         with pdf.open() as a, pdf.open() as b:

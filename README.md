@@ -1,6 +1,6 @@
 # MarginDrift
 
-**Carry your highlights to a revised PDF without silently attaching a note to the wrong passage.** Compare the old and new excerpts side by side, choose which marks to move, then write a separate PDF.
+**Move highlights and comments to a revised PDF.** Compare the old and new passages side by side, check changed wording, then save a separate copy. Works offline after installation. English and Chinese interfaces are included.
 
 [中文指南](GUIDE.zh-CN.md) · [Reproducible evaluation](BENCHMARK.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
 
@@ -14,9 +14,9 @@ Open the downloaded `example.html` in a browser. It is an offline file, generate
 | The waiting period changed from 8 to 12 minutes. | The old comment is visible beside the new value. The move starts unchecked. |
 | The paragraph about a sampling basket disappeared. | The note stays unresolved. Nothing is written for it. |
 
-Select the waiting period, choose **Use this location**, then **Save decisions**. The example now has four selected marks. To produce a PDF, apply the downloaded decisions to the two bundled PDFs using the command below.
+Select the waiting period and choose **Use this location**. You now have four selected marks. **Save decisions** downloads a JSON file for the CLI. To write a PDF directly from your browser, use the local studio.
 
-## Install and run
+## Local studio
 
 Use Python 3.10–3.13 in a virtual environment. The only runtime library for your own PDFs is PyMuPDF. ReportLab generates the example.
 
@@ -24,6 +24,24 @@ Use Python 3.10–3.13 in a virtual environment. The only runtime library for yo
 git clone https://github.com/dingjing-cs/margindrift.git
 cd margindrift
 python -m pip install -r requirements.txt
+python studio.py
+```
+
+1. The studio opens a private loopback URL in your browser. Click **Try the example**, or choose the old and revised PDFs and click **Compare PDFs**.
+2. Select a note in the queue. If there are several possible locations, preview each one. **Use this location** confirms a choice. **Leave out** removes it from the export. Switching languages preserves your choices.
+3. Check the selection count, then **Save new PDF**. Open the downloaded `*-reviewed.pdf` to confirm the annotations. Keep both originals. If your browser asks where to save, choose a new filename.
+
+Use `python studio.py --no-browser` to print the private URL without opening a tab. Keep the URL private and stop the server with Ctrl+C when done. No account or cloud service is required. Use trusted PDFs on a single-user computer.
+
+Both PDF files are sent to the Python process on **127.0.0.1** for planning and again for export. The studio uses in-memory workers and never takes file paths from the browser. Its random access key lives in the current tab's session storage. A new session creates a new key. Reloading discards the active review. Downloads are saved by your browser.
+
+Studio limits are 32 MiB and 200 pages per PDF, 60 source annotations with image previews or 500 in text-only mode, and two minutes per operation. For larger inputs, use the CLI. Use a recent desktop browser.
+
+## CLI and portable reviews
+
+After installing the dependencies, generate a standalone review for the included example.
+
+```sh
 python margindrift.py plan notes.pdf revision.pdf -o review-local.html
 ```
 
@@ -33,7 +51,7 @@ Open `review-local.html`. The review contains your comments, quoted text and sma
 python margindrift.py apply notes.pdf revision.pdf --decisions decisions.json -o reviewed.pdf
 ```
 
-For your own documents replace both input paths and generate a fresh plan. **Existing output files are never overwritten.** The two PDFs, app version and offered locations must match the saved plan. You can choose a different output name each time.
+For your own documents replace both input paths and generate a fresh plan. **The CLI refuses to overwrite files.** The two PDFs, plan format and offered locations must match the saved plan. You can choose a different output name each time.
 
 Other useful modes:
 
@@ -70,7 +88,7 @@ In a [small diagnostic](BENCHMARK.md) with 141 simulated highlights on four real
 python -m unittest -v
 ```
 
-[anchors.py](anchors.py) ranks spans. [pdfmarks.py](pdfmarks.py) maps glyphs to text and back. [margindrift.py](margindrift.py) validates decisions and creates the output. [review.html](review.html) is the template. [example.html](example.html) is a working sample.
+[anchors.py](anchors.py) ranks spans. [pdfmarks.py](pdfmarks.py) maps glyphs to text and back. [margindrift.py](margindrift.py) validates decisions and creates the output. [review.html](review.html) is the shared template. [studio.py](studio.py) adds the [file picker](studio.html) and runs the same checks as the CLI. [example.html](example.html) is a working sample.
 
 For a useful bug report, include a small synthetic example, the app version, your expected location and the observed status. Please keep private PDFs and review files off public issues. Contributions are especially welcome for column reading order, multilingual line wrapping and accessibility.
 
