@@ -112,8 +112,9 @@ class Discussions(unittest.TestCase):
                 for r in rows
                 if r["kind"] == "Text" and r["status"] == "unresolved"
             },
-            {"Accepted", "Grouped", "Not visible", "A", "B"},
+            {"Accepted", "Grouped", "", "A", "B"},
         )
+        self.assertNotIn("Not visible", json.dumps(rows))
 
     def test_dates_and_subject_survive_and_out_of_order_links_resolve(self):
         source, target = self.open_doc(self.old), self.open_doc(self.new)

@@ -14,7 +14,7 @@ from pathlib import Path
 import pymupdf as pdf
 
 from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
-from pdfmarks import SUPPORTED, TextMap, copy_mark
+from pdfmarks import HIDDEN, SUPPORTED, TextMap, copy_mark, index_inline_marks
 from replies import (
     NotePositions,
     collect_reply,
@@ -24,7 +24,7 @@ from replies import (
     join_threads,
 )
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -196,6 +196,8 @@ def existing_marks(new_doc, new):
 
 
 def analyze(old_doc, new_doc, images=True):
+    index_inline_marks(old_doc)
+    index_inline_marks(new_doc)
     old, new = TextMap(old_doc), TextMap(new_doc)
     if not new.text:
         raise ValueError("The destination has no selectable text. Run OCR first.")
@@ -220,6 +222,13 @@ def analyze(old_doc, new_doc, images=True):
                 "reason": "Unsupported annotation type",
             }
             items.append(row)
+            if ann.flags & HIDDEN:
+                row.update(
+                    author="",
+                    comment="",
+                    reason="Hidden annotation left in the original",
+                )
+                continue
             if ann.irt_xref:
                 row["reason"] = collect_reply(ann, old_doc, links[row["page"]])
                 continue

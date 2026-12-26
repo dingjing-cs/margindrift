@@ -184,6 +184,27 @@ class PdfReview(unittest.TestCase):
         self.assertNotIn(unsafe, output)
         self.assertIn("\\u003c/script\\u003e", output)
 
+    def test_line_end_hyphen_has_ink_but_no_matching_offset(self):
+        with pdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((70, 70), "Ask the reader to re-\nsign the form today.")
+            mapping = TextMap(doc)
+            a = mapping.text.index("resign")
+            b = a + len("resign")
+            self.assertEqual(mapping.read(a, b), "re-sign")
+            self.assertEqual(mapping.read(a, a + 2), "re")
+            self.assertEqual(mapping.read(a + 2, b), "sign")
+            dash = page.search_for("-", flags=0)[0]
+            _, both = mapping.geometry(a, b)
+            _, first = mapping.geometry(a, a + 2)
+            self.assertEqual(len(both), 2)
+            self.assertTrue(both[0].contains(dash))
+            self.assertLessEqual(first[0].x1, dash.x0 + 0.01)
+            self.assertEqual(mapping.coverage(0, both), (a, b))
+            self.assertNotEqual(
+                wording_check(mapping.snippet(a, b), ["", "resign", ""]), AUTO
+            )
+
     def test_chinese_and_multiline(self):
         rows = [
             "这是记录水质变化的样例需要保护不同站点的原有文字信息",

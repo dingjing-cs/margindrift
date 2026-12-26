@@ -14,6 +14,39 @@ SUPPORTED = {
     "StrikeOut": "add_strikeout_annot",
 }
 
+NON_MARKS = (pdf.PDF_ANNOT_LINK, pdf.PDF_ANNOT_POPUP, pdf.PDF_ANNOT_WIDGET)
+HIDDEN = pdf.PDF_ANNOT_IS_HIDDEN | pdf.PDF_ANNOT_IS_INVISIBLE | pdf.PDF_ANNOT_IS_NO_VIEW
+
+
+def mark_refs(doc, page_no):
+    """Count the same kinds as Page.annots without loading inline entries by xref 0."""
+    return (x for x, kind, *_ in doc.page_annot_xrefs(page_no) if kind not in NON_MARKS)
+
+
+def index_inline_marks(doc):
+    """Give inline dictionaries ordinary object numbers in this working copy.
+
+    Some writers mix indirect references and dictionaries in /Annots.
+    PyMuPDF can enumerate both but Page.load_annot(0) cannot address a
+    direct dictionary. Keep original objects, order and nested references.
+    """
+    mu = pdf.mupdf
+    for page_no in range(len(doc)):
+        if 0 not in mark_refs(doc, page_no):
+            continue
+        native = mu.pdf_document_from_fz_document(doc.this)
+        page = mu.pdf_lookup_page_obj(native, page_no)
+        annots = mu.pdf_dict_gets(page, "Annots")
+        for i in range(mu.pdf_array_len(annots)):
+            item = mu.pdf_array_get(annots, i)
+            if mu.pdf_is_indirect(item) or not mu.pdf_is_dict(item):
+                continue
+            subtype = mu.pdf_to_name(mu.pdf_dict_gets(item, "Subtype"))
+            if subtype and subtype not in ("Link", "Widget", "Popup"):
+                mu.pdf_array_put(annots, i, mu.pdf_add_object(native, item))
+        if 0 in mark_refs(doc, page_no):
+            raise ValueError(f"Cannot read an inline annotation on page {page_no + 1}.")
+
 
 def east_asian(ch):
     return unicodedata.east_asian_width(ch) in ("W", "F")
@@ -33,6 +66,7 @@ class TextMap:
     def __init__(self, document):
         self.starts = []
         self._centers = {}
+        self._hyphens = {}
         self.glyphs = []
         self.text = ""
         chars = []
@@ -73,6 +107,9 @@ class TextMap:
                                 "",
                             )
                             if n and raw[n - 1]["c"].isalpha() and following.islower():
+                                # Matching ignores this glyph. Keep its ink when
+                                # a selection actually continues onto the next line.
+                                self._hyphens[len(chars)] = (ch, tuple(c["bbox"]))
                                 continue
                         normalized = unicodedata.normalize("NFKC", ch)
                         glyph = Glyph(
@@ -94,11 +131,16 @@ class TextMap:
     def read(self, a, b):
         parts = []
         last = None
-        for g in self.glyphs[max(a, 0) : b]:
+        start = max(a, 0)
+        for i, g in enumerate(self.glyphs[start:b], start):
             if g is last:
                 continue
+            if parts and i in self._hyphens:
+                # Preserve the printed hyphen so a possible change of meaning
+                # (e.g. re-sign vs resign) remains visible for review.
+                parts.append(self._hyphens[i][0])
             # A physical line break between CJK glyphs is not a word boundary.
-            if (
+            elif (
                 g.space
                 and parts
                 and not (
@@ -128,10 +170,14 @@ class TextMap:
         ):
             raise ValueError("Selection splits a ligature")
         rects = []
+        pos = start
         for _, line in groupby(glyphs, key=lambda g: g.line):
             box = pdf.Rect()
             for g in line:
                 box |= pdf.Rect(g.box)
+                pos += 1
+            if pos < end and pos in self._hyphens:
+                box |= pdf.Rect(self._hyphens[pos][1])
             if box.is_empty or box.is_infinite:
                 raise ValueError("Empty text geometry")
             rects.append(box)

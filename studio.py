@@ -49,6 +49,7 @@ def process(body, action):
         render_pdf,
         validate_choices,
     )
+    from pdfmarks import mark_refs
 
     needs_data = action in ("/apply", "/find", "/restore")
     old, new, decisions = unpack(body, needs_data)
@@ -56,7 +57,7 @@ def process(body, action):
         src, dst = open_pdf(old, stack), open_pdf(new, stack)
         if max(len(src), len(dst)) > 200:
             raise ValueError("Use the command line for documents over 200 pages.")
-        count = sum(1 for page in src for _ in page.annots())
+        count = sum(1 for p in range(len(src)) for _ in mark_refs(src, p))
         if not count:
             raise ValueError(
                 "No embedded annotations in the first PDF. Export it with annotations first."
