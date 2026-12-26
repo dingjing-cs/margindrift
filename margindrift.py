@@ -20,7 +20,7 @@ else:
     import pdfmarks
     import replies
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -289,7 +289,7 @@ def show_labels(row, old, new):
             option["label"] = value
 
 
-def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
+def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None, zotero=False):
     """Only manual search can use a focused row. It omits cross-row checks."""
     pdfmarks.index_inline_marks(old_doc)
     pdfmarks.index_inline_marks(new_doc)
@@ -340,6 +340,8 @@ def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
                 continue
             row["span"] = [a, b]
             row["quote"] = old.snippet(a, b)
+            if zotero and (metadata := pdfmarks.zotero_metadata(old_doc, ann)):
+                row["zotero"] = metadata
             if images:
                 row["image"] = preview(page, old.geometry(a, b)[1])
             elif deferred:
@@ -589,7 +591,7 @@ def report(old_name, new_name, key, items):
     return template.replace("/*DATA*/null", data, 1).encode("utf8")
 
 
-def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
+def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None, *, zotero=False):
     if not choices:
         raise ValueError("No approved moves. Review the report and save decisions.")
     added = []
@@ -617,7 +619,12 @@ def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
                 target_page, source, rects, continuation=bool(i)
             )
             comment = "" if i else row["comment"]
-            added.append((p, result.xref, row["kind"], part["span"], comment))
+            fields = {}
+            if zotero and not i:
+                fields = pdfmarks.zotero_metadata(old_doc, source)
+                fields.pop("skipped", None)
+                pdfmarks.write_zotero_metadata(new_doc, result.xref, fields)
+            added.append((p, result.xref, row["kind"], part["span"], comment, fields))
             if not i and thread:
                 if p not in positions:
                     positions[p] = replies.NotePositions(target_page)
@@ -625,7 +632,7 @@ def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
                 threads.append((p, result.xref, thread))
     content = new_doc.tobytes(deflate=True)
     with pdf.open(stream=content, filetype="pdf") as check:
-        for page_idx, xref, kind, span, comment in added:
+        for page_idx, xref, kind, span, comment, fields in added:
             pg = check[page_idx]
             a = pg.load_annot(xref)
             if a.type[1] != kind or list(mapping.locate(page_idx, a.vertices)) != span:
@@ -634,6 +641,8 @@ def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
                 )
             if a.info.get("content", "") != comment:
                 raise ValueError("Output comment changed. No file written.")
+            if fields and pdfmarks.zotero_metadata(check, a) != fields:
+                raise ValueError("Could not verify Zotero fields. No file written.")
         by_page = {}
         for page_idx, xref, expected_replies in threads:
             if page_idx not in by_page:
@@ -643,7 +652,9 @@ def render_pdf(old_doc, new_doc, items, mapping, choices, notes=None):
     return content
 
 
-def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
+def run(
+    old_path, new_path, out, *, apply=False, decisions=None, images=True, zotero=False
+):
     old_path, new_path, out = map(Path, (old_path, new_path, out))
     if out.exists():
         raise FileExistsError(f"Choose a new output path. Already exists: {out}")
@@ -653,7 +664,7 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
     with ExitStack() as stack:
         old_doc = open_pdf(old_path, stack)
         new_doc = open_pdf(new_path, stack)
-        items, mapping = analyze(old_doc, new_doc, images and not apply)
+        items, mapping = analyze(old_doc, new_doc, images and not apply, zotero=zotero)
         if not items:
             raise ValueError(
                 "No embedded annotations found. Export the PDF with annotations first."
@@ -664,7 +675,17 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
             content = report(old_path.name, new_path.name, key, items)
         else:
             choices, notes = checked_choices(decisions, key, items, mapping, new_doc)
-            content = render_pdf(old_doc, new_doc, items, mapping, choices, notes)
+            content = render_pdf(
+                old_doc, new_doc, items, mapping, choices, notes, zotero=zotero
+            )
+            if zotero:
+                fields = [
+                    r["zotero"] for r in items if r["id"] in choices and "zotero" in r
+                ]
+                counts["zotero_copied"] = sum(
+                    "author" in f or "tags" in f for f in fields
+                )
+                counts["zotero_incomplete"] = sum("skipped" in f for f in fields)
             if notes:
                 counts["revision_notes"] = len(notes)
             counts["written"] = len(choices)
@@ -699,6 +720,11 @@ def main():
         sp.add_argument("old", type=Path, help="Annotated PDF")
         sp.add_argument("new", type=Path, help="Revised PDF")
         sp.add_argument("-o", "--out", required=True, type=Path, help="New output file")
+        sp.add_argument(
+            "--zotero",
+            action="store_true",
+            help="Include supported embedded Zotero tags and author names in this output",
+        )
         if action == "plan":
             sp.add_argument(
                 "--text-only", action="store_true", help="Omit embedded page crops"
@@ -771,6 +797,7 @@ def main():
                 apply=args.action == "apply",
                 decisions=getattr(args, "decisions", None),
                 images=not getattr(args, "text_only", False),
+                zotero=args.zotero,
             )
         print(json.dumps(counts, sort_keys=True))
         print(args.out.resolve())

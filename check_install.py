@@ -58,6 +58,8 @@ def check():
             == version
         )
         assert "--no-browser" in run("studio", "--help")
+        assert "--zotero" in run("plan", "--help")
+        assert "--zotero" in run("apply", "--help")
         run("demo", "--zh", "--page-break", "读者 示例")
         sample = root / "读者 示例"
         items = [sample / (s + "-zh.pdf") for s in ("notes", "revision")]
@@ -116,6 +118,24 @@ def check():
                 (0, "Text"),
                 (1, "Highlight"),
             ]
+        with pdf.open(items[0]) as src:
+            first = src[0]
+            mark = next(first.annots())
+            src.xref_set_key(mark.xref, "Zotero:Tags", pdf.get_pdf_str('["Sample"]'))
+            src.save(root / "tagged.pdf")
+        tagged = ["tagged.pdf", items[1], "--zotero"]
+        run("plan", *tagged, "-o", "tags.html")
+        model = review(root / "tags.html")
+        assert model["items"][0]["zotero"]["tags"] == ["Sample"]
+        (root / "tags.json").write_text(
+            json.dumps({"plan": model["plan"], "choices": {"1": 0}}), "utf8"
+        )
+        summary = run("apply", *tagged, "--decisions", "tags.json", "-o", "tags.pdf")
+        assert json.loads(summary.splitlines()[0])["zotero_copied"] == 1
+        with pdf.open(root / "tags.pdf") as doc:
+            first = doc[0]
+            key = next(first.annots()).xref
+            assert doc.xref_get_key(key, "Zotero:Tags") == ("string", '["Sample"]')
 
     with studio.serve() as server:
         t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -147,7 +167,9 @@ def check_studio(server):
         finally:
             c.close()
 
-    assert b"Try the example" in request("/")
+    home = request("/")
+    assert b"Try the example" in home
+    assert b'id="zKeep"' in home and b'id="narrow"' in home
     for suffix, n in [("", 5), ("-zh", 6)]:
         a, b = [request("/" + name + suffix + ".pdf") for name in ("notes", "revision")]
         pair = struct.pack(">II", len(a), len(b)) + a + b

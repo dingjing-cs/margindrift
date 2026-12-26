@@ -106,6 +106,8 @@ Saved manual choices contain target offsets and a consistency check tied to this
 
 ## Resume a long review
 
+Search the queue by the original selection, comment, author, text reply or Zotero tag. For example, type **dry case** in the bundled English example to find one of two “spare sensor” notes. The search works together with the status filter. It ignores case and repeated whitespace. **Saving still includes selected items outside the current view.** The search is local and the query stays out of the saved file.
+
 Open **Progress and omitted notes** and choose **Save progress**. In the standalone HTML, use **Save decisions** in the header. Both download `decisions.json`. It stores a plan identifier, choices, new revision notes, reviewed items, current annotation and filter. There is no autosave.
 
 Reopen the same review, or compare the same two files again. Choose **Load saved choices** and select that JSON (up to 2 MiB). The page checks the plan and every option before replacing your selection. Older decisions also work when the plan matches. **Next unchecked** jumps to a **Check** item where you haven't explicitly chosen a location or **Leave out**.
@@ -140,7 +142,13 @@ The last command creates a fresh pair and review. Use that review for that pair.
 
 ### Using Zotero
 
-Zotero stores its own marks in its database. First [export a copy with embedded annotations](https://www.zotero.org/support/kb/annotations_in_database), then use that PDF as the old input. Keep the original library attachment until you have verified the new copy. MarginDrift does not edit a Zotero database, synchronize tags or transfer notebook links.
+Zotero stores its own marks in its database. First [export a copy with embedded annotations](https://www.zotero.org/support/kb/annotations_in_database), then use that PDF as the old input. Keep the original library attachment until you have verified the new copy.
+
+If the studio detects embedded Zotero fields, inspect them below each comment. To include the supported fields in a new PDF, select **Keep Zotero tags and authors**. It starts off and resets when you load saved choices. Standard PDF author names still travel with selected marks. A tag can disclose a project name or a personal category. Check the output before sharing.
+
+With the CLI, add `--zotero` to **plan** to put those extra fields into the review HTML. Separately, add `--zotero` to **apply** to copy them into the PDF. The decisions file cannot turn this on.
+
+In a [round trip through Zotero’s open-source document worker](ZOTERO.md), eight moved highlights and underlines retained their tags and authors with this option. The test uses two fictional handbooks. No library records, annotation keys or notebook links are transferred. PDF replies may appear as separate notes in Zotero.
 
 ## Preserve a discussion
 

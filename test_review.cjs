@@ -96,6 +96,100 @@ function run({ studio = false, confirm = () => true, language = "en", search, mo
   return { ui: fields, downloads, load, submissions, parse: (raw) => env.restoreChoices(raw, data) };
 }
 
+test("filter the source queue without changing hidden choices or saving a private query", async () => {
+  const sample = structuredClone(data);
+  const [a, b] = sample.items;
+  a.zotero = { tags: ["Next week", "待核对"] };
+  b.author = "A. Smith";
+  b.replies = [{ parent: 0, title: "Sam", content: "下次请 带上清单" }];
+  const { ui, submissions, load, downloads } = run({ studio: true, model: sample });
+  function type(query, n) {
+    ui.narrow.value = query;
+    ui.narrow.oninput();
+    assert.equal(ui.queue.children.length, n);
+  }
+  type("NEXT  week", 1);
+  assert.equal(ui.headline.textContent, a.quote[1]);
+  type("quote ２", 1);
+  type("a. SMITH", 1);
+  type("sam", 1);
+  type("请   带上", 1);
+  assert.equal(ui.headline.textContent, b.quote[1]);
+  ui.choose.onclick();
+  type("待核对", 1);
+  ui.filter.value = "review";
+  ui.filter.onchange();
+  assert.equal(ui.empty.hidden, false);
+  assert.match(ui.matchCount.textContent, /0 matches/);
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: 0, 2: 0 });
+  ui.showall.onclick();
+  assert.equal(ui.narrow.value, "");
+  assert.equal(ui.queue.children.length, 5);
+  type("comment 2", 1);
+  ui.checkpoint.onclick();
+  const raw = await downloads[0].blob.text();
+  assert.doesNotMatch(raw, /comment 2|待核对|Smith/);
+  type("absent", 0);
+  await load(raw);
+  assert.equal(ui.headline.textContent, b.quote[1]);
+  assert.equal(ui.narrow.value, "");
+  type("absent", 0);
+  ui.unchecked.onclick();
+  assert.equal(ui.narrow.value, "");
+  assert.equal(ui.headline.textContent, "quote 5");
+});
+
+test("Zotero export is opt-in and saved progress cannot switch it on", async () => {
+  const mark = row("1", "ready", 1);
+  mark.zotero = { author: "Expert", tags: ["Read next", "<label>"] };
+  const model = { ...data, items: [mark, row("2", "ready", 1)] };
+  const { ui, submissions, downloads, load } = run({ model, studio: true });
+  assert.equal(ui.zLabel.hidden, false);
+  assert.equal(ui.zKeep.checked, false);
+  assert.deepEqual(
+    ui.zFields.children.map((el) => el.textContent),
+    ["Zotero", "Expert", "Read next", "<label>"],
+  );
+  await ui.save.onclick();
+  assert.equal(submissions[0].zotero, undefined);
+  ui.zKeep.checked = true;
+  ui.zKeep.onchange();
+  assert.match(ui.zHint.textContent, /1 selected/);
+  ui.next.onclick();
+  assert.equal(ui.zFields.hidden, true);
+  assert.equal(ui.zFields.children.length, 0);
+  await ui.save.onclick();
+  assert.equal(submissions[1].zotero, true);
+  ui.checkpoint.onclick();
+  const saved = await downloads[0].blob.text();
+  assert.doesNotMatch(saved, /zotero|Expert|Read next/i);
+  await load(JSON.stringify({ ...JSON.parse(saved), zotero: true }));
+  assert.equal(ui.zKeep.checked, false);
+  await ui.save.onclick();
+  assert.deepEqual(submissions[2], submissions[0]);
+});
+
+test("the reader distinguishes existing marks, skipped fields and the CLI preview", async () => {
+  assert.equal(run({ studio: true }).ui.zOptions.hidden, true);
+  const mark = row("1", "existing");
+  mark.zotero = { tags: ["Original"] };
+  const model = { ...data, items: [mark] };
+  const { ui } = run({ studio: true, model });
+  assert.equal(ui.zOptions.hidden, true);
+  assert.match(ui.zFields.children.at(-1).textContent, /stay unchanged/);
+  mark.status = "ready";
+  mark.options = row("1", "ready", 1).options;
+  const file = run({ model });
+  assert.equal(file.ui.zLabel.hidden, true);
+  assert.match(file.ui.zHint.textContent, /apply --zotero/);
+  mark.zotero = { skipped: true };
+  const zh = run({ model, studio: true, language: "zh" });
+  assert.equal(zh.ui.zLabel.hidden, true);
+  assert.match(zh.ui.zHint.textContent, /无法保留/);
+  assert.match(zh.ui.zFields.children.at(-1).textContent, /略过/);
+});
+
 test("deferred pictures cover both parts, cache a return and never change the export", async () => {
   const one = row("1", "review", 1);
   one.clip = [1, 1, 6];

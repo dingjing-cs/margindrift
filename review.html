@@ -27,13 +27,22 @@ nav{border:1px solid var(--line);border-radius:12px 0 0 12px;background:#f9fbfb;
 .line,.pages,.candidateHead{justify-content:space-between}
 nav .line{padding:18px 16px}
 select{font-size:14px;padding:6px;max-width:62%}
-#queue{max-height:calc(100vh - 335px);min-height:150px;overflow:auto}
+#queue{max-height:calc(100vh - 382px);min-height:150px;overflow:auto}
+#narrow{display:block;width:calc(100% - 32px);margin:-4px 16px 12px;padding:8px 10px;color:inherit;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:14px}
+#matchCount{margin:-4px 16px 12px;font-size:13px;color:var(--pine)}
 #unchecked{display:block;width:calc(100% - 32px);margin:0 16px 12px;font-size:14px;text-align:left;color:var(--amber);background:#fff8e5;border-color:#ebd69a}
 #progress{font-size:14px;padding:0 16px 12px;color:var(--pine)}
 #progress summary{font-weight:600;cursor:pointer;line-height:1.8}
 #progress button{display:block;width:100%;text-align:left;margin:8px 0 0;font-size:14px;padding:7px 10px}
 #progress p{font-size:13px;line-height:1.4;color:var(--mute);margin-top:8px}
 #progress[open] + #queue{max-height:calc(100vh - 530px)}
+#zOptions{padding:10px 12px;margin:0 16px 12px;border:1px solid var(--line);border-radius:7px;background:white;font-size:14px}
+#zOptions label{cursor:pointer;font-weight:600}
+#zKeep{accent-color:var(--pine);margin:0 6px 0 0;vertical-align:middle;width:16px;height:16px}
+#zHint{margin-top:5px;color:var(--mute);font-size:13px}
+#zFields{margin:-8px 0 18px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:14px;overflow-wrap:anywhere}
+#zFields span{background:#e3f0ee;color:#155952;padding:2px 8px;border-radius:4px;white-space:pre-wrap}
+#zFields p{color:var(--amber);width:100%}
 #progressStatus:not(:empty){padding:10px;margin-bottom:0;background:#fff1be;color:var(--ink);overflow-wrap:anywhere}
 .entry{border:0;border-top:1px solid #dce5e4;display:block;width:100%;border-radius:0;background:none;text-align:left;padding:13px 16px;line-height:1.4}
 .entry[aria-current="true"]{box-shadow:inset 4px 0 var(--pine);background:#dceee9}
@@ -150,7 +159,13 @@ article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 1
       <strong data-zh="批注">Annotations</strong>
       <select id="filter" aria-label="Filter annotations"></select>
     </div>
+    <input id="narrow" type="search" maxlength="200" autocomplete="off" spellcheck="false" aria-describedby="matchCount">
+    <p id="matchCount" aria-live="polite" hidden></p>
     <button id="unchecked" hidden></button>
+    <div id="zOptions" hidden>
+      <label id="zLabel"><input id="zKeep" type="checkbox" autocomplete="off" aria-describedby="zHint"><span data-zh="保留 Zotero 标签和署名">Keep Zotero tags and authors</span></label>
+      <p id="zHint" aria-live="polite"></p>
+    </div>
     <details id="progress">
       <summary data-zh="进度与未迁移的批注">Progress and omitted notes</summary>
       <button id="checkpoint" data-zh="保存进度" hidden>Save progress</button>
@@ -179,6 +194,7 @@ article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 1
       </div>
       <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
       <p id="comment" class="note" hidden></p>
+      <div id="zFields" hidden></div>
       <details id="thread" open hidden></details>
       <details id="addendum" hidden>
         <summary id="noteAction"></summary>
@@ -520,6 +536,21 @@ function start(data, exportPdf, back, search) {
     data.items.filter((r) => r.status === "ready" && compareWording(r, r.options[0])).map((r) => r.id),
   );
   const inView = (r, key) => (key === "nearby" ? nearby.has(r.id) : key === "all" || r.status === key);
+  // Only search original fields. A new reply must never hide itself while being edited.
+  const fold = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const searchable = new Map(
+    data.items.map((r) => [
+      r,
+      [
+        r.quote[1],
+        r.author,
+        r.comment,
+        ...(r.zotero?.tags || []),
+        ...(r.replies || []).flatMap((reply) => [reply.title, reply.content]),
+      ].filter(Boolean).map(fold),
+    ]),
+  );
+  $("narrow").value = "";
   let current = 0,
     candidate = 0,
     changed = false;
@@ -530,8 +561,39 @@ function start(data, exportPdf, back, search) {
   $("save").disabled = false;
   $("back").hidden = !back;
   $("checkpoint").hidden = !exportPdf;
+  const zRows = data.items.filter((r) => r.zotero && r.status !== "existing");
+  const eligible = (r) => !!(r.zotero.author || r.zotero.tags?.length);
+  const canKeep = !!exportPdf && zRows.some(eligible);
+  $("zKeep").checked = false;
+  $("zLabel").hidden = !canKeep;
+  $("zOptions").hidden = !zRows.length;
+  $("zKeep").onchange = () => {
+    updateMeter();
+    markChanged();
+  };
+  function zoteroHint() {
+    if (!zRows.length) return;
+    const selected = zRows.filter((r) => choices.has(r.id));
+    const count = selected.filter(eligible).length;
+    const skipped = selected.filter((r) => r.zotero.skipped).length;
+    $("zHint").textContent = !exportPdf
+      ? t("To copy the shown fields, use apply --zotero.", "导出时使用 apply --zotero 可保留所示字段。")
+      : canKeep
+        ? $("zKeep").checked
+          ? t(count + " selected marks will include these private fields.", "将为 " + count + " 条已选批注写入这些私人信息。")
+          : t("Extra fields are off. PDF author names are still copied.", "未勾选。常规 PDF 署名仍会保留。")
+        : "";
+    if (skipped || (!canKeep && exportPdf))
+      $("zHint").textContent += t(
+        " Some fields cannot be copied. Check the original.",
+        " 部分字段无法保留，请检查原件。",
+      );
+  }
   const saveLabel = () => (exportPdf ? t("Save new PDF", "保存新 PDF") : t("Save decisions", "保存选择"));
   function translateReview() {
+    const placeholder = t("Quote, comment, author or tag", "搜索原文、评论、作者或标签");
+    $("narrow").placeholder = placeholder;
+    $("narrow").setAttribute("aria-label", placeholder);
     const previous = $("filter").value || "all";
     $("progressStatus").textContent = "";
     $("filter").replaceChildren();
@@ -805,6 +867,7 @@ function start(data, exportPdf, back, search) {
     }
   }
   function updateMeter() {
+    zoteroHint();
     $("meter").textContent = t(
       choices.size + " of " + data.items.length + " selected",
       "已选 " + choices.size + " / " + data.items.length + " 条",
@@ -835,6 +898,7 @@ function start(data, exportPdf, back, search) {
     for (const [id, text] of notes) {
       if (validNote(text)) continue;
       $("filter").value = "all";
+      $("narrow").value = "";
       shown = data.items;
       navigate(shown.findIndex((r) => r.id === id));
       $("noteText").focus();
@@ -848,6 +912,11 @@ function start(data, exportPdf, back, search) {
   }
   function renderQueue() {
     $("queue").replaceChildren();
+    $("matchCount").hidden = !fold($("narrow").value);
+    $("matchCount").textContent = t(
+      shown.length + " matches. Saving includes selections outside this view.",
+      "匹配 " + shown.length + " 条。保存时包含筛选范围外的已选项。",
+    );
     $("save").disabled = !!exportPdf && !choices.size;
     const count = data.items.filter(pending).length;
     $("unchecked").hidden = !count;
@@ -897,6 +966,17 @@ function start(data, exportPdf, back, search) {
     $("state").className = "badge " + r.status;
     $("comment").hidden = !r.comment;
     $("comment").textContent = (r.author ? r.author + " · " : "") + r.comment;
+    $("zFields").hidden = !r.zotero;
+    $("zFields").replaceChildren();
+    if (r.zotero) {
+      $("zFields").append(node("strong", "Zotero"));
+      if (r.zotero.author) $("zFields").append(node("bdi", r.zotero.author));
+      for (const tag of r.zotero.tags || []) $("zFields").append(node("span", tag));
+      if (r.status === "existing")
+        $("zFields").append(node("p", t("Existing marks stay unchanged.", "不会修改新版中已有的批注。")));
+      else if (r.zotero.skipped)
+        $("zFields").append(node("p", t("An unsupported field was skipped.", "已略过不支持的字段。")));
+    }
     $("thread").hidden = !r.replies?.length;
     $("thread").replaceChildren();
     if (r.replies?.length) {
@@ -1005,7 +1085,10 @@ function start(data, exportPdf, back, search) {
     $("skip").disabled = chosen === undefined && (!r.options.length || manual.has(r.id));
   }
   function filter() {
-    shown = data.items.filter((r) => inView(r, $("filter").value));
+    const term = fold($("narrow").value);
+    shown = data.items.filter(
+      (r) => inView(r, $("filter").value) && (!term || searchable.get(r).some((s) => s.includes(term))),
+    );
     navigate(0);
   }
   function update(include) {
@@ -1140,16 +1223,19 @@ function start(data, exportPdf, back, search) {
     }
   };
   $("filter").onchange = filter;
+  $("narrow").oninput = filter;
   $("unchecked").onclick = () => {
     const index = data.items.indexOf(shown[current]);
     const next = data.items.findIndex((r, i) => i > index && pending(r));
     $("filter").value = "all";
+    $("narrow").value = "";
     shown = data.items;
     navigate(next < 0 ? shown.findIndex(pending) : next);
     $("headline").scrollIntoView({ block: "nearest" });
   };
   $("showall").onclick = () => {
     $("filter").value = "all";
+    $("narrow").value = "";
     filter();
   };
   $("prev").onclick = () => navigate(current - 1);
@@ -1183,6 +1269,11 @@ function start(data, exportPdf, back, search) {
       "Keep decisions.json to resume this review or use the apply command.",
       "保留 decisions.json 可恢复进度，也可交给 apply 命令。",
     );
+    if (canKeep && $("zKeep").checked)
+      $("feedback").textContent += t(
+        " Re-enable Zotero fields after restoring.",
+        " 恢复后请重新勾选保留 Zotero 字段。",
+      );
     if ($("progress").open) $("progressStatus").textContent = $("feedback").textContent;
   }
   $("checkpoint").onclick = checkpoint;
@@ -1213,6 +1304,8 @@ function start(data, exportPdf, back, search) {
         return;
       choices.clear();
       notes.clear();
+      $("zKeep").checked = false;
+      $("narrow").value = "";
       for (const [id, text] of loaded.notes) notes.set(id, text);
       placed.clear();
       for (const [id, option] of recovered) placed.set(id, option);
@@ -1283,7 +1376,9 @@ function start(data, exportPdf, back, search) {
   $("save").onclick = async () => {
     if (exportPdf) {
       if (!checkNotes()) return;
-      const body = JSON.stringify({ plan: data.plan, choices: pack() }, null, 2);
+      const request = { plan: data.plan, choices: pack() };
+      if (canKeep && $("zKeep").checked) request.zotero = true;
+      const body = JSON.stringify(request, null, 2);
       reviewing(true);
       $("save").textContent = t("Verifying…", "核验中…");
       $("feedback").textContent = t(

@@ -140,6 +140,7 @@ def process(body, action):
             images=action == "/plan" and not lazy,
             deferred=action == "/plan" and lazy,
             focus=focus,
+            zotero=action in ("/plan", "/text"),
         )
         if focus is None:
             key = plan_key(*hashes, items)
@@ -176,7 +177,10 @@ def process(body, action):
                     for option in manual.values():
                         deferred_clips(mapping, option)
                 return json.dumps(manual).encode()
-            return render_pdf(src, dst, items, mapping, choices, notes)
+            keep = decisions.get("zotero", False)
+            if type(keep) is not bool:
+                raise ValueError("Invalid Zotero export preference.")
+            return render_pdf(src, dst, items, mapping, choices, notes, zotero=keep)
         model = {"items": items, "plan": key}
         if lazy and action == "/plan":
             model["previewFor"] = hashes

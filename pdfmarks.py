@@ -1,5 +1,6 @@
 """Extract horizontal PDF markup and turn normalized offsets back into rectangles."""
 
+import json
 import re
 import unicodedata
 from bisect import bisect_left
@@ -332,6 +333,63 @@ class TextMap:
         while right < min(hi, b + 72) and inside_word(right):
             right += 1
         return [self.read(left, a), self.read(a, b), self.read(b, right)]
+
+
+def zotero_metadata(doc, mark):
+    """Only the two text fields used by the Zotero reader. Never clone IDs."""
+    if mark.type[1] not in ("Highlight", "Underline") or mark.flags & HIDDEN:
+        return {}
+
+    def plain(value, limit):
+        return (
+            isinstance(value, str)
+            and 0 < len(value) <= limit
+            and bool(value.strip())
+            and not re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", value)
+        )
+
+    result = {}
+    kind, author = doc.xref_get_key(mark.xref, "Zotero:AuthorName")
+    if kind == "string" and author == "":
+        pass
+    elif kind == "string" and plain(author, 256) and author == mark.info.get("title"):
+        result["author"] = author
+    elif kind != "null":
+        result["skipped"] = True
+    kind, raw = doc.xref_get_key(mark.xref, "Zotero:Tags")
+    if kind != "null":
+        tags = None
+        if kind == "string" and len(raw) <= 8192:
+            try:
+                tags = json.loads(raw)
+            except (ValueError, RecursionError):
+                pass
+        if (
+            isinstance(tags, list)
+            and len(tags) <= 64
+            and all(plain(t, 128) for t in tags)
+        ):
+            if tags:
+                result["tags"] = tags
+        else:
+            result["skipped"] = True
+    return result
+
+
+def write_zotero_metadata(doc, xref, fields):
+    """Write fresh PDF strings. No raw PDF syntax comes from the source."""
+
+    def put(name, text):
+        value = "<FEFF" + text.encode("utf-16-be").hex() + ">"
+        doc.xref_set_key(xref, name, value)
+
+    if "author" in fields:
+        put("Zotero:AuthorName", fields["author"])
+    if "tags" in fields:
+        put(
+            "Zotero:Tags",
+            json.dumps(fields["tags"], ensure_ascii=False, separators=(",", ":")),
+        )
 
 
 def copy_mark(page, source, rectangles, *, continuation=False):
