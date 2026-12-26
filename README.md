@@ -18,7 +18,22 @@ Select the waiting period and choose **Use this location**. You now have four se
 
 ## Local studio
 
-Use Python 3.10–3.13 in a virtual environment. The only runtime library for your own PDFs is PyMuPDF. ReportLab generates the example.
+With [uv](https://docs.astral.sh/uv/guides/tools/), run the studio directly from the public GitHub archive in an isolated environment. The first run needs internet access to download the program and dependencies.
+
+```sh
+uvx --python 3.12 --from https://github.com/dingjing-cs/margindrift/archive/refs/heads/main.zip margindrift studio
+```
+
+For an installation you can keep offline, use an active Python 3.10–3.14 virtual environment. This command installs from the same GitHub archive.
+
+```sh
+python -m pip install https://github.com/dingjing-cs/margindrift/archive/refs/heads/main.zip
+margindrift studio
+```
+
+Both URLs track the current main branch. For a fixed revision, download the ZIP for a commit you trust and use its local path instead. The installed command supports `studio`, `demo`, `plan` and `apply`. In the examples below, substitute `margindrift` for `python margindrift.py`. Use `python -m margindrift` if the command is outside your PATH.
+
+If you prefer working from a checkout, run these commands in a virtual environment. PyMuPDF handles the PDFs and ReportLab generates the example.
 
 ```sh
 git clone https://github.com/dingjing-cs/margindrift.git
@@ -134,6 +149,8 @@ node --test test_review.cjs
 ```
 
 Node 20+ is only needed for the optional review-script tests.
+
+To check packaging, install the checkout with `python -m pip install .` in a fresh virtual environment, then run `python -I check_install.py` from the checkout. The isolated interpreter imports the installed package. The test creates a temporary Chinese sample, uses the installed CLI to export a two-page selection, and tests both bundled pairs through a loopback studio. It starts no browser and processes no user PDFs.
 
 [anchors.py](anchors.py) ranks spans. [pdfmarks.py](pdfmarks.py) maps glyphs to text and back. [margindrift.py](margindrift.py) validates decisions and creates the output. [review.html](review.html) is the shared template. [studio.py](studio.py) adds the [file picker](studio.html) and runs the same checks as the CLI. [example.html](example.html) is a working sample.
 

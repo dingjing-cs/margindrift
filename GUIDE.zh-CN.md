@@ -10,7 +10,22 @@
 
 ## 处理自己的文件
 
-使用 Python 3.10 至 3.13，建议在虚拟环境中执行以下命令。
+已有 [uv](https://docs.astral.sh/uv/guides/tools/) 时，运行下面一条命令就能打开本机工作台。第一次会联网下载 GitHub 上的程序和依赖，文档处理在本机完成。
+
+```powershell
+uvx --python 3.12 --from https://github.com/dingjing-cs/margindrift/archive/refs/heads/main.zip margindrift studio
+```
+
+想装好后离线使用，请在已激活的 Python 3.10 至 3.14 虚拟环境中运行以下两行。以后只需运行第二行。
+
+```powershell
+python -m pip install https://github.com/dingjing-cs/margindrift/archive/refs/heads/main.zip
+margindrift studio
+```
+
+两个地址都指向当前主分支。若想固定版本，可先下载指定提交的 ZIP，将上面的地址换成这个文件的路径。安装后，本文中的 `python margindrift.py` 都可换成 `margindrift`。如果找不到命令，试试 `python -m margindrift studio`。
+
+如果你想查看或修改源码，也可以在虚拟环境里从仓库启动。
 
 ```powershell
 git clone https://github.com/dingjing-cs/margindrift.git

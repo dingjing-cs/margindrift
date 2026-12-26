@@ -45,11 +45,11 @@ def process(body, action):
         digest,
         find_targets,
         open_pdf,
+        pdfmarks,
         plan_key,
         render_pdf,
         validate_choices,
     )
-    from pdfmarks import mark_refs
 
     needs_data = action in ("/apply", "/find", "/restore")
     old, new, decisions = unpack(body, needs_data)
@@ -57,7 +57,7 @@ def process(body, action):
         src, dst = open_pdf(old, stack), open_pdf(new, stack)
         if max(len(src), len(dst)) > 200:
             raise ValueError("Use the command line for documents over 200 pages.")
-        count = sum(1 for p in range(len(src)) for _ in mark_refs(src, p))
+        count = sum(1 for p in range(len(src)) for _ in pdfmarks.mark_refs(src, p))
         if not count:
             raise ValueError(
                 "No embedded annotations in the first PDF. Export it with annotations first."
@@ -247,13 +247,17 @@ def main():
     args = parser.parse_args()
     if args.worker:
         return worker(args.worker)
+    return launch(args.no_browser)
+
+
+def launch(no_browser=False):
     with serve() as server:
         link = f"http://127.0.0.1:{server.server_port}/#{server.key}"
         print(
             "MarginDrift | Keep this link private | Ctrl+C stops the studio", flush=True
         )
         print(link, flush=True)
-        if not args.no_browser:
+        if not no_browser:
             webbrowser.open(link)
         try:
             server.serve_forever()

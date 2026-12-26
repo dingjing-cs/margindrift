@@ -13,25 +13,14 @@ from pathlib import Path
 
 import pymupdf as pdf
 
-from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
-from pdfmarks import (
-    HIDDEN,
-    SUPPORTED,
-    TextMap,
-    copy_mark,
-    east_asian,
-    index_inline_marks,
-)
-from replies import (
-    NotePositions,
-    collect_reply,
-    copy_replies,
-    descendants,
-    index_page,
-    join_threads,
-)
+if __package__:
+    from . import anchors, pdfmarks, replies
+else:
+    import anchors
+    import pdfmarks
+    import replies
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -171,7 +160,7 @@ def edit_candidates(old, new, a, b, bounds, others):
         positions = []
     reason = "Extra text beside the selection" if positions else "Selected text changed"
     positions.append(bounds)
-    matches = [match_at(old.text, new.text, a, b, i, j) for i, j in positions]
+    matches = [anchors.match_at(old.text, new.text, a, b, i, j) for i, j in positions]
     matches.extend(m for m in others if (m.start, m.end) not in positions)
     # A short anchor pair can enclose an unrelated edit. Keep a stronger
     # unchanged passage first, but require review of both interpretations.
@@ -185,14 +174,14 @@ def edit_candidates(old, new, a, b, bounds, others):
             matches.remove(exact)
             matches.insert(0, exact)
             reason = "Competing exact and revised passages"
-    return matches[:MAX_PROPOSALS], reason
+    return matches[: anchors.MAX_PROPOSALS], reason
 
 
 def existing_marks(new_doc, new):
     existing = defaultdict(list)
     for page in new_doc:
         for ann in page.annots():
-            if ann.type[1] not in SUPPORTED:
+            if ann.type[1] not in pdfmarks.SUPPORTED:
                 continue
             try:
                 a, b = new.locate(page.number, ann.vertices)
@@ -227,7 +216,11 @@ def destination(doc, mapping, match, source, row, existing, images):
         first, second = pieces
         left, right = first["quote"], second["quote"]
         left[2] = right[0] = ""
-        separator = "" if east_asian(left[1][-1]) and east_asian(right[1][0]) else " "
+        separator = (
+            ""
+            if pdfmarks.east_asian(left[1][-1]) and pdfmarks.east_asian(right[1][0])
+            else " "
+        )
         item = {
             "page": first["page"],
             "span": [match.start, match.end],
@@ -245,9 +238,9 @@ def destination(doc, mapping, match, source, row, existing, images):
 
 
 def analyze(old_doc, new_doc, images=True):
-    index_inline_marks(old_doc)
-    index_inline_marks(new_doc)
-    old, new = TextMap(old_doc), TextMap(new_doc)
+    pdfmarks.index_inline_marks(old_doc)
+    pdfmarks.index_inline_marks(new_doc)
+    old, new = pdfmarks.TextMap(old_doc), pdfmarks.TextMap(new_doc)
     if not new.text:
         raise ValueError("The destination has no selectable text. Run OCR first.")
     items = []
@@ -271,7 +264,7 @@ def analyze(old_doc, new_doc, images=True):
                 "reason": "Unsupported annotation type",
             }
             items.append(row)
-            if ann.flags & HIDDEN:
+            if ann.flags & pdfmarks.HIDDEN:
                 row.update(
                     author="",
                     comment="",
@@ -279,9 +272,9 @@ def analyze(old_doc, new_doc, images=True):
                 )
                 continue
             if ann.irt_xref:
-                row["reason"] = collect_reply(ann, old_doc, links[row["page"]])
+                row["reason"] = replies.collect_reply(ann, old_doc, links[row["page"]])
                 continue
-            if kind not in SUPPORTED:
+            if kind not in pdfmarks.SUPPORTED:
                 continue
             try:
                 a, b = old.locate(page.number, ann.vertices)
@@ -292,7 +285,7 @@ def analyze(old_doc, new_doc, images=True):
             row["quote"] = old.snippet(a, b)
             if images:
                 row["image"] = preview(page, old.geometry(a, b)[1])
-            bounds = edit_bounds(old.text, new.text, a, b)
+            bounds = anchors.edit_bounds(old.text, new.text, a, b)
             if bounds and bounds[0] == bounds[1]:
                 row["reason"] = "Surrounding phrases now meet without the selection"
                 pos = bounds[0]
@@ -313,7 +306,7 @@ def analyze(old_doc, new_doc, images=True):
                             gap["image"] = crop
                     row["gap"] = gap
                 continue
-            candidates, reason = propose(old.text, new.text, a, b)
+            candidates, reason = anchors.propose(old.text, new.text, a, b)
             if bounds:
                 candidates, reason = edit_candidates(old, new, a, b, bounds, candidates)
             row["reason"] = reason
@@ -345,7 +338,7 @@ def analyze(old_doc, new_doc, images=True):
             if row["reason"] == AUTO:
                 # If the original passage was deleted, its surviving twin may
                 # look unique in the revision. Ask which source it came from.
-                reverse, why = propose(new.text, old.text, *top["span"])
+                reverse, why = anchors.propose(new.text, old.text, *top["span"])
                 if why != AUTO or (reverse[0].start, reverse[0].end) != (a, b):
                     row["reason"] = "Reverse match cannot confirm the original passage"
             if row["reason"] == AUTO and top["exact"]:
@@ -356,7 +349,7 @@ def analyze(old_doc, new_doc, images=True):
             for r in rows:
                 r.update(status="review", reason="Several selections converge here")
     if links:
-        items = join_threads(items, links, new_doc, matched)
+        items = replies.join_threads(items, links, new_doc, matched)
     return items, new
 
 
@@ -386,7 +379,7 @@ def manual_option(row, key, mapping, doc, existing, start, end, images):
     """Rebuild a reader-selected range from the PDF. Never accept browser rectangles."""
     if (
         "span" not in row
-        or row["kind"] not in SUPPORTED
+        or row["kind"] not in pdfmarks.SUPPORTED
         or row["status"] == "existing"
         or not 0 < end - start <= 300
         or (start, end, row["kind"], row["comment"]) in existing
@@ -515,13 +508,15 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
         for i, part in enumerate(dest.get("parts", [dest])):
             p, rects = mapping.geometry(*part["span"])
             target_page = new_doc[p]
-            result = copy_mark(target_page, source, rects, continuation=bool(i))
+            result = pdfmarks.copy_mark(
+                target_page, source, rects, continuation=bool(i)
+            )
             comment = "" if i else row["comment"]
             added.append((p, result.xref, row["kind"], part["span"], comment))
             if not i and row.get("replies"):
                 if p not in positions:
-                    positions[p] = NotePositions(target_page)
-                copy_replies(target_page, result, row["replies"], positions[p])
+                    positions[p] = replies.NotePositions(target_page)
+                replies.copy_replies(target_page, result, row["replies"], positions[p])
                 threads.append((p, result.xref, row["replies"]))
     content = new_doc.tobytes(deflate=True)
     with pdf.open(stream=content, filetype="pdf") as check:
@@ -535,10 +530,10 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
             if a.info.get("content", "") != comment:
                 raise ValueError("Output comment changed. No file written.")
         by_page = {}
-        for page_idx, xref, replies in threads:
+        for page_idx, xref, expected_replies in threads:
             if page_idx not in by_page:
-                by_page[page_idx] = index_page(check[page_idx])
-            if descendants(by_page[page_idx], xref)[0] != replies:
+                by_page[page_idx] = replies.index_page(check[page_idx])
+            if replies.descendants(by_page[page_idx], xref)[0] != expected_replies:
                 raise ValueError("Could not verify the reply thread. No file written.")
     return content
 
@@ -573,11 +568,11 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
             )
             if continuations:
                 counts["continuations"] = continuations
-            replies = sum(
+            reply_count = sum(
                 len(row.get("replies", [])) for row in items if row["id"] in choices
             )
-            if replies:
-                counts["replies"] = replies
+            if reply_count:
+                counts["replies"] = reply_count
         if file_key(old_path) != old_hash or file_key(new_path) != new_hash:
             raise ValueError("An input changed during the run. Retry.")
         exclusive(out, content)
@@ -588,6 +583,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=VERSION)
     sub = parser.add_subparsers(dest="action", required=True)
+    sp = sub.add_parser("studio", help="Start the local browser studio")
+    sp.add_argument(
+        "--no-browser", action="store_true", help="Print the private link only"
+    )
     for action in ("plan", "apply"):
         sp = sub.add_parser(action)
         sp.add_argument("old", type=Path, help="Annotated PDF")
@@ -623,8 +622,17 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.action == "studio":
+            if __package__:
+                from .studio import launch
+            else:
+                from studio import launch
+            return launch(args.no_browser)
         if args.action == "demo":
-            from demo import create_demo
+            if __package__:
+                from .demo import create_demo
+            else:
+                from demo import create_demo
 
             old, new = create_demo(
                 args.folder,

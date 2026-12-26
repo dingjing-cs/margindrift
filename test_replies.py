@@ -144,7 +144,7 @@ class Discussions(unittest.TestCase):
         source, target = self.open_doc(self.old), self.open_doc(self.new)
         rows, mapping = analyze(source, target, False)
         with (
-            patch("margindrift.copy_replies"),
+            patch("margindrift.replies.copy_replies"),
             self.assertRaisesRegex(ValueError, "reply thread"),
         ):
             render_pdf(source, target, rows, mapping, {"1": 0})
