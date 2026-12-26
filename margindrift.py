@@ -1,0 +1,333 @@
+"""MarginDrift. Review PDF text-markup moves before writing a separate copy."""
+
+import argparse
+import base64
+from collections import Counter, defaultdict
+from contextlib import ExitStack
+import hashlib
+import json
+import re
+import unicodedata
+from pathlib import Path
+import sys
+
+import pymupdf as pdf
+from anchors import propose
+from pdfmarks import TextMap, SUPPORTED, copy_mark
+
+VERSION = "0.1.0"
+AUTO = "Exact text and distinct context"
+
+
+def digest(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def file_key(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for part in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def preview(page, boxes):
+    """Render just the local context. The document is never modified to make a preview."""
+    area = pdf.Rect()
+    for box in boxes:
+        area |= box
+    if page.rotation:
+        return None
+    # Very wide or tall selections are better read as text.
+    if area.is_empty or area.width > 1200 or area.height > 370:
+        return None
+    width = min(page.rect.width, max(480, area.width + 64))
+    x = max(page.rect.x0, min(page.rect.x1 - width, (area.x0 + area.x1 - width) / 2))
+    area = pdf.Rect(x, area.y0 - 36, x + width, area.y1 + 36) & page.rect
+    if area.is_empty:
+        return None
+    zoom = min(1.65, 860 / area.width)
+    image = page.get_pixmap(
+        matrix=pdf.Matrix(zoom, zoom), clip=area, annots=False, alpha=False
+    )
+    if not image.width or not image.height:
+        return None
+    rects = []
+    for box in boxes:
+        rects.append(
+            [
+                round((box.x0 * zoom - image.x) * 100 / image.width, 3),
+                round((box.y0 * zoom - image.y) * 100 / image.height, 3),
+                round(box.width * zoom * 100 / image.width, 3),
+                round(box.height * zoom * 100 / image.height, 3),
+            ]
+        )
+    return dict(png=base64.b64encode(image.tobytes("png")).decode("ascii"), boxes=rects)
+
+
+def open_pdf(path, stack):
+    doc = stack.enter_context(pdf.open(path))
+    if not doc.is_pdf or doc.needs_pass or doc.is_encrypted or not doc.page_count:
+        raise ValueError("Use a readable, unencrypted PDF with at least one page.")
+    if doc.get_sigflags() > 0:
+        raise ValueError(
+            "Use an unsigned working copy. Signed documents are not supported."
+        )
+    return doc
+
+
+def wording_check(before, after):
+    """A space or polarity change can invert a claim even with a stable quote."""
+
+    def inside(text):
+        return " ".join(unicodedata.normalize("NFKC", text).split())
+
+    if inside(before[1]) != inside(after[1]):
+        return "Word boundaries changed"
+
+    def negatives(text):
+        return re.findall(
+            r"\b(?:no|not|never|without|cannot|neither|none)\b|n't\b|[不无未非否勿]",
+            text.casefold(),
+        )
+
+    if any(negatives(before[i]) != negatives(after[i]) for i in (0, 2)):
+        return "Nearby negation changed"
+    return AUTO
+
+
+def analyze(old_doc, new_doc, images=True):
+    old, new = TextMap(old_doc), TextMap(new_doc)
+    if not new.text:
+        raise ValueError("The destination has no selectable text. Run OCR first.")
+    items = []
+    claims = defaultdict(list)
+    existing = set()
+    for page in new_doc:
+        for ann in page.annots():
+            if ann.type[1] not in SUPPORTED:
+                continue
+            try:
+                a, b = new.locate(page.number, ann.vertices)
+            except ValueError:
+                continue
+            existing.add((a, b, ann.type[1], ann.info.get("content", "")))
+    for page in old_doc:
+        for ann in page.annots():
+            kind = ann.type[1]
+            row = dict(
+                id=str(len(items) + 1),
+                page=page.number + 1,
+                xref=ann.xref,
+                kind=kind,
+                comment=ann.info.get("content", ""),
+                quote=["", "", ""],
+                options=[],
+                status="unresolved",
+                reason="Unsupported annotation type",
+            )
+            items.append(row)
+            if kind not in SUPPORTED:
+                continue
+            try:
+                a, b = old.locate(page.number, ann.vertices)
+            except ValueError as err:
+                row["reason"] = str(err)
+                continue
+            row["span"] = [a, b]
+            row["quote"] = old.snippet(a, b)
+            if images:
+                row["image"] = preview(page, old.geometry(a, b)[1])
+            candidates, reason = propose(old.text, new.text, a, b)
+            row["reason"] = reason
+            for index, c in enumerate(candidates):
+                try:
+                    p, rects = new.geometry(c.start, c.end)
+                except ValueError as err:
+                    if index == 0:
+                        row["reason"] = str(err)
+                    continue
+                if (c.start, c.end, kind, row["comment"]) in existing:
+                    if index == 0:
+                        row["reason"] = "Matching annotation already present"
+                        row["status"] = "existing"
+                        break
+                    continue
+                item = dict(
+                    page=p + 1,
+                    span=[c.start, c.end],
+                    quote=new.snippet(c.start, c.end),
+                    exact=c.exact,
+                    left=round(c.left, 3),
+                    right=round(c.right, 3),
+                )
+                if images:
+                    item["image"] = preview(new_doc[p], rects)
+                row["options"].append(item)
+            if not row["options"]:
+                continue
+            top = row["options"][0]
+            row["status"] = "review"
+            if row["reason"] == AUTO:
+                row["reason"] = wording_check(row["quote"], top["quote"])
+            if row["reason"] == AUTO and top["exact"]:
+                row["status"] = "ready"
+                claims[tuple(top["span"])].append(row)
+    for rows in claims.values():
+        if len({tuple(r["span"]) for r in rows}) > 1:
+            for r in rows:
+                r.update(status="review", reason="Several selections converge here")
+    return items, new
+
+
+def plan_key(old_hash, new_hash, items):
+    manifest = [
+        VERSION,
+        old_hash,
+        new_hash,
+        [[r["xref"], r["status"], [m["span"] for m in r["options"]]] for r in items],
+    ]
+    return digest(json.dumps(manifest, separators=(",", ":")).encode())
+
+
+def exclusive(path, content):
+    path = Path(path)
+    path.parent.mkdir(exist_ok=True, parents=True)
+    with path.open("xb") as out:
+        out.write(content)
+
+
+def checked_choices(path, key, items):
+    if path is None:
+        return {r["id"]: 0 for r in items if r["status"] == "ready"}
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("plan") != key:
+        raise ValueError(
+            "These decisions belong to different inputs or a different plan."
+        )
+    choices = data.get("choices")
+    valid = {r["id"]: len(r["options"]) for r in items}
+    if not isinstance(choices, dict) or any(
+        id not in valid or type(index) is not int or not 0 <= index < valid[id]
+        for id, index in choices.items()
+    ):
+        raise ValueError("Invalid selection in the decisions file.")
+    return choices
+
+
+def report(old_name, new_name, key, items):
+    data = json.dumps(
+        dict(old=old_name, new=new_name, plan=key, items=items), ensure_ascii=True
+    )
+    data = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    template = Path(__file__).with_name("review.html").read_text(encoding="utf8")
+    return template.replace("/*DATA*/null", data, 1).encode("utf8")
+
+
+def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
+    old_path, new_path, out = map(Path, (old_path, new_path, out))
+    if out.exists():
+        raise FileExistsError(f"Choose a new output path. Already exists: {out}")
+    if out.suffix.lower() != (".pdf" if apply else ".html"):
+        raise ValueError("Use a .pdf output for apply and a .html output for plan.")
+    old_hash, new_hash = file_key(old_path), file_key(new_path)
+    with ExitStack() as stack:
+        old_doc = open_pdf(old_path, stack)
+        new_doc = open_pdf(new_path, stack)
+        items, mapping = analyze(old_doc, new_doc, images and not apply)
+        if not items:
+            raise ValueError(
+                "No embedded annotations found. Export the PDF with annotations first."
+            )
+        key = plan_key(old_hash, new_hash, items)
+        counts = Counter(row["status"] for row in items)
+        if not apply:
+            content = report(old_path.name, new_path.name, key, items)
+        else:
+            choices = checked_choices(decisions, key, items)
+            if not choices:
+                raise ValueError(
+                    "No approved moves. Review the report and save decisions."
+                )
+            added = []
+            for row in items:
+                if row["id"] not in choices:
+                    continue
+                dest = row["options"][choices[row["id"]]]
+                p, rects = mapping.geometry(*dest["span"])
+                source_page = old_doc[row["page"] - 1]
+                source = source_page.load_annot(row["xref"])
+                target_page = new_doc[p]
+                result = copy_mark(target_page, source, rects)
+                added.append((p, result.xref, row["kind"], dest["span"]))
+            content = new_doc.tobytes(deflate=True)
+            with pdf.open(stream=content, filetype="pdf") as check:
+                for page_idx, xref, kind, span in added:
+                    pg = check[page_idx]
+                    a = pg.load_annot(xref)
+                    if (
+                        a.type[1] != kind
+                        or list(mapping.locate(page_idx, a.vertices)) != span
+                    ):
+                        raise ValueError(
+                            "Output geometry could not be verified. No file written."
+                        )
+            counts["written"] = len(added)
+        if file_key(old_path) != old_hash or file_key(new_path) != new_hash:
+            raise ValueError("An input changed during the run. Retry.")
+        exclusive(out, content)
+    return dict(counts)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=VERSION)
+    sub = parser.add_subparsers(dest="action", required=True)
+    for action in ("plan", "apply"):
+        sp = sub.add_parser(action)
+        sp.add_argument("old", type=Path, help="Annotated PDF")
+        sp.add_argument("new", type=Path, help="Revised PDF")
+        sp.add_argument("-o", "--out", required=True, type=Path, help="New output file")
+        if action == "plan":
+            sp.add_argument(
+                "--text-only", action="store_true", help="Omit embedded page crops"
+            )
+        else:
+            pick = sp.add_mutually_exclusive_group(required=True)
+            pick.add_argument(
+                "--decisions", type=Path, help="Reviewed choices exported from HTML"
+            )
+            pick.add_argument(
+                "--ready-only",
+                action="store_true",
+                help="Only exact, unambiguous suggestions",
+            )
+    sp = sub.add_parser("demo", help="Generate sample inputs and an offline review")
+    sp.add_argument("folder", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.action == "demo":
+            from demo import create_demo
+
+            old, new = create_demo(args.folder)
+            args.out = args.folder / "review.html"
+            counts = run(old, new, args.out)
+        else:
+            counts = run(
+                args.old,
+                args.new,
+                args.out,
+                apply=args.action == "apply",
+                decisions=getattr(args, "decisions", None),
+                images=not getattr(args, "text_only", False),
+            )
+        print(json.dumps(counts, sort_keys=True))
+        print(args.out.resolve())
+    except (ValueError, OSError, RuntimeError, pdf.FileDataError) as exc:
+        print(f"MarginDrift: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

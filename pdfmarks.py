@@ -1,0 +1,167 @@
+"""Extract horizontal PDF markup and turn normalized offsets back into rectangles."""
+
+import unicodedata
+from dataclasses import dataclass
+from itertools import groupby
+import pymupdf as pdf
+
+SUPPORTED = {
+    "Highlight": "add_highlight_annot",
+    "Underline": "add_underline_annot",
+    "Squiggly": "add_squiggly_annot",
+    "StrikeOut": "add_strikeout_annot",
+}
+
+
+@dataclass(frozen=True)
+class Glyph:
+    page: int
+    line: int
+    text: str
+    box: tuple
+    horizontal: bool
+    space: bool
+
+
+class TextMap:
+    def __init__(self, document):
+        self.starts = []
+        self.glyphs = []
+        self.text = ""
+        chars = []
+        line_id = 0
+        for page in document:
+            self.starts.append(len(chars))
+            flags = pdf.TEXTFLAGS_RAWDICT & ~pdf.TEXT_PRESERVE_IMAGES
+            for block in page.get_text("rawdict", flags=flags)["blocks"]:
+                lines = block.get("lines", [])
+                for line_no, line in enumerate(lines):
+                    line_id += 1
+                    horizontal = (
+                        abs(line["dir"][0] - 1) < 0.002 and abs(line["dir"][1]) < 0.01
+                    )
+                    raw = [c for s in line["spans"] for c in s.get("chars", [])]
+                    space = True
+                    for n, c in enumerate(raw):
+                        ch = c["c"]
+                        if ch.isspace():
+                            space = True
+                            continue
+                        if ch in ("\u00ad", "\u200b", "\ufeff"):
+                            continue
+                        if (
+                            n == len(raw) - 1
+                            and line_no + 1 < len(lines)
+                            and ch in ("-", "\u2010")
+                        ):
+                            # Treat only a lowercase word continuation as discretionary.
+                            next_line = lines[line_no + 1]
+                            following = next(
+                                (
+                                    c2["c"]
+                                    for s in next_line["spans"]
+                                    for c2 in s["chars"]
+                                    if not c2["c"].isspace()
+                                ),
+                                "",
+                            )
+                            if n and raw[n - 1]["c"].isalpha() and following.islower():
+                                continue
+                        normalized = unicodedata.normalize("NFKC", ch)
+                        glyph = Glyph(
+                            page.number,
+                            line_id,
+                            ch,
+                            tuple(c["bbox"]),
+                            horizontal,
+                            space,
+                        )
+                        for unit in normalized:
+                            if not unit.isspace():
+                                chars.append(unit)
+                                self.glyphs.append(glyph)
+                        space = False
+        self.text = "".join(chars)
+        self.starts.append(len(chars))
+
+    def read(self, a, b):
+        parts = []
+        last = None
+        for g in self.glyphs[max(a, 0) : b]:
+            if g is last:
+                continue
+            if g.space and parts:
+                parts.append(" ")
+            parts.append(g.text)
+            last = g
+        return "".join(parts)
+
+    def geometry(self, start, end):
+        if not (0 <= start < end <= len(self.text)):
+            raise ValueError("Invalid text range")
+        glyphs = self.glyphs[start:end]
+        page = glyphs[0].page
+        if glyphs[-1].page != page:
+            raise ValueError("Selection crosses a page break")
+        if not all(g.horizontal for g in glyphs):
+            raise ValueError("Non-horizontal text")
+        if any("\ufffd" in g.text for g in glyphs):
+            raise ValueError("Unmapped character in PDF")
+        if (start and self.glyphs[start - 1] is glyphs[0]) or (
+            end < len(self.text) and self.glyphs[end] is glyphs[-1]
+        ):
+            raise ValueError("Selection splits a ligature")
+        rects = []
+        for _, line in groupby(glyphs, key=lambda g: g.line):
+            box = pdf.Rect()
+            for g in line:
+                box |= pdf.Rect(g.box)
+            if box.is_empty or box.is_infinite:
+                raise ValueError("Empty text geometry")
+            rects.append(box)
+        return page, rects
+
+    def locate(self, page_no, vertices):
+        if not vertices or len(vertices) % 4:
+            raise ValueError("Missing markup quads")
+        boxes = []
+        for i in range(0, len(vertices), 4):
+            quad = pdf.Quad(vertices[i : i + 4])
+            if not quad.is_rectangular:
+                raise ValueError("Skewed annotation")
+            boxes.append(quad.rect)
+        positions = []
+        lo, hi = self.starts[page_no : page_no + 2]
+        for k in range(lo, hi):
+            x0, y0, x1, y1 = self.glyphs[k].box
+            mid = pdf.Point((x0 + x1) / 2, (y0 + y1) / 2)
+            if any(mid in rect for rect in boxes):
+                positions.append(k)
+        if not positions:
+            raise ValueError("No selectable text under the markup")
+        if positions[-1] - positions[0] + 1 != len(positions):
+            raise ValueError("Discontinuous selection")
+        start, end = positions[0], positions[-1] + 1
+        self.geometry(start, end)
+        return start, end
+
+    def snippet(self, a, b):
+        return [self.read(a - 54, a), self.read(a, b), self.read(b, b + 54)]
+
+
+def copy_mark(page, source, rectangles):
+    method = getattr(page, SUPPORTED[source.type[1]])
+    result = method(quads=[r.quad for r in rectangles])
+    info = source.info
+    result.set_info(
+        content=info.get("content", ""),
+        title=info.get("title", ""),
+        subject=info.get("subject", ""),
+    )
+    color = source.colors.get("stroke")
+    if color:
+        result.set_colors(stroke=color)
+    if 0 <= source.opacity <= 1:
+        result.set_opacity(source.opacity)
+    result.update()
+    return result

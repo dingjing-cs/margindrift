@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>MarginDrift · Review</title>
+<style>
+:root{--ink:#192e35;--pine:#0e625d;--paper:#fff;--fog:#eff4f3;--line:#ccd9d6;--mute:#536965;--mark:#ffe674;--amber:#874316}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--fog)}
+header,.layout,.end{max-width:1530px;margin:auto;padding:0 clamp(14px,3.2vw,52px)}
+header,.line,.actions,.pages,.tabs,.candidateHead,.brand{display:flex;align-items:center;gap:12px}
+header{min-height:86px;gap:24px}
+.brand{font-size:23px;font-weight:700;letter-spacing:-.8px;gap:7px}
+.brand svg{width:39px;height:39px}
+#files{flex:1;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button,select{background:white;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);border-radius:7px;font-weight:600;padding:9px 14px}
+button:hover:not(:disabled){background:#f3f8f8;border-color:#759591}
+button.primary{background:var(--pine);border-color:var(--pine);color:white}
+button.primary:hover:not(:disabled){background:#144e4a;color:white}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #1c76a4;outline-offset:3px}
+button:disabled{opacity:.48;cursor:default}
+.layout{display:grid;grid-template-columns:clamp(245px,24vw,326px) minmax(0,1fr);min-height:calc(100vh - 170px)}
+nav{border:1px solid var(--line);border-radius:12px 0 0 12px;background:#f9fbfb;overflow:hidden}
+.line,.pages,.candidateHead{justify-content:space-between}
+nav .line{padding:18px 16px}
+select{font-size:14px;padding:6px;max-width:62%}
+#queue{max-height:calc(100vh - 250px);overflow:auto}
+.entry{border:0;border-top:1px solid #dce5e4;display:block;width:100%;border-radius:0;background:none;text-align:left;padding:13px 16px;line-height:1.4}
+.entry[aria-current="true"]{box-shadow:inset 4px 0 var(--pine);background:#dceee9}
+.entry strong,.entry span.summary{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry strong{font-size:16px;margin:4px 0}
+.summary,.small,.end,figcaption,.page{color:var(--mute);font-size:13px;font-weight:400}
+.badge{display:inline-block;font-weight:600;font-size:13px;color:var(--pine)}
+.badge.review{color:var(--amber)}
+.badge.unresolved,.badge.existing{color:#596168}
+.entry .page{float:right}
+main{min-width:0;background:var(--paper);border:1px solid var(--line);border-left:0;border-radius:0 12px 12px 0;display:flex;flex-direction:column}
+article{padding:clamp(18px,2.5vw,36px);flex:1}
+h1{font-size:clamp(24px,2.1vw,33px);line-height:1.25;margin:7px 0 14px;letter-spacing:-.8px;overflow-wrap:anywhere}
+h2{font-size:17px;letter-spacing:-.25px;margin:0}
+p{margin:0}
+.note{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px 14px;border-left:4px solid var(--mark);background:#fff9dc;margin-bottom:24px}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:24px}
+.compare>section{min-width:0}
+figure{margin:12px 0 6px;position:relative;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:white}
+figure img{display:block;width:100%;height:auto}
+figure i{position:absolute;background:#ffe961b5;mix-blend-mode:multiply;pointer-events:none}
+blockquote{margin:12px 0;font:18px/1.6 Cambria,Georgia,serif;color:#425454;overflow-wrap:anywhere}
+mark{color:var(--ink);background:#fff1a2;padding:1px 0}
+.reason{font-size:15px;color:var(--mute);margin-top:6px}
+.tabs{margin:16px 0 0;flex-wrap:wrap;gap:6px}
+.tabs button{padding:6px 11px;font-size:13px}
+.tabs button[aria-pressed="true"]{background:var(--ink);color:white;border-color:var(--ink)}
+#empty{padding:48px 15%;text-align:center}
+#empty h2{margin-bottom:12px}
+#empty button{margin-top:18px}
+.actions{padding:16px clamp(18px,2.5vw,36px);border-top:1px solid var(--line);flex-wrap:wrap;gap:9px}
+.actions{position:sticky;bottom:0;z-index:1;background:white;border-radius:0 0 12px 0}
+#selection{margin-right:auto;font-weight:600;font-size:14px;min-width:120px;color:var(--pine)}
+#meter{font-size:14px;white-space:nowrap;font-weight:600}
+#next,#prev{padding:6px 11px;font-size:14px}
+.pages{gap:8px}
+#counter{font-size:13px;color:var(--mute)}
+#feedback{font-size:14px;color:var(--pine);font-weight:600}
+.end{margin:14px auto 26px;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between}
+.end p{max-width:85ch}
+#fallback{padding:20px 0;color:var(--mute);line-height:1.7}
+@media(max-width:1050px){.compare{grid-template-columns:1fr}.layout{grid-template-columns:250px minmax(0,1fr)}header{gap:12px}#queue{max-height:75vh}}
+@media(max-width:735px){header{flex-wrap:wrap;padding-block:14px}.brand{flex:1}#files{order:4;width:100%;flex-basis:100%}#meter{font-size:12px}
+.layout{display:block}nav{border-radius:10px 10px 0 0}nav .line{padding:10px 16px}#queue{display:flex;max-height:none}
+.entry{flex:none;width:210px;border-right:1px solid var(--line)}main{border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}
+#selection{flex-basis:100%}.actions button{flex:1}.candidateHead{align-items:start;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 40 40"><rect x="3" y="7" width="23" height="30" rx="3" fill="#96b5ac"/><rect x="11" y="3" width="25" height="31" rx="3" fill="#0e625d"/><path d="M17 11H30 M17 16H26 M17 26H30" stroke="white" stroke-width="2"/><path d="M7 21H33" stroke="#ffe674" stroke-width="5"/></svg>
+    MarginDrift
+  </div>
+  <span id="files"></span>
+  <span id="meter" aria-live="polite"></span>
+  <button class="primary" id="save" disabled>Save decisions</button>
+</header>
+<div class="layout">
+  <nav aria-label="Annotations">
+    <div class="line">
+      <strong>Annotations</strong>
+      <select id="filter" aria-label="Filter annotations"></select>
+    </div>
+    <div id="queue"></div>
+  </nav>
+  <main>
+    <div id="empty" hidden>
+      <h2>Nothing in this view</h2>
+      <p>Choose a different filter to see more annotations.</p>
+      <button id="showall">Show all</button>
+    </div>
+    <article id="card">
+      <div class="line">
+        <div class="badge" id="state"></div>
+        <div class="pages">
+          <span id="counter"></span>
+          <button id="prev" aria-label="Previous annotation">Previous</button>
+          <button id="next" aria-label="Next annotation">Next</button>
+        </div>
+      </div>
+      <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
+      <p id="comment" class="note" hidden></p>
+      <p class="reason" id="reason"></p>
+      <div class="compare">
+        <section><div class="line"><h2>Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
+        <section>
+          <div class="candidateHead"><h2>Revision</h2><span class="page" id="dstpage"></span></div>
+          <div id="dst"></div>
+          <div class="tabs" id="options" aria-label="Possible locations"></div>
+        </section>
+      </div>
+    </article>
+    <div class="actions" id="actions" hidden>
+      <span role="status" id="selection"></span>
+      <button id="skip">Leave out</button>
+      <button class="primary" id="choose">Use this location</button>
+    </div>
+  </main>
+</div>
+<div class="end">
+  <p>Ready locations are selected initially. Check the excerpts before saving. Decisions apply only to these PDFs. Leaving this page discards unsaved changes.</p>
+  <p role="status" id="feedback"></p>
+</div>
+<script>
+"use strict";
+const model = /*DATA*/null;
+if (model) start(model);
+
+function start(data) {
+  const $ = id => document.getElementById(id);
+  const labels = {ready:"Ready", review:"Check", unresolved:"Unresolved", existing:"Already present"};
+  const choices = new Map(data.items.filter(r => r.status==="ready").map(r=>[r.id,0]));
+  const manual = new Set();
+  let current=0, candidate=0, changed=false;
+  let shown=data.items;
+  $("files").textContent = data.old+"  →  "+data.new;
+  $("save").disabled = false;
+  for(const [key,text] of Object.entries({all:"All",...labels})) {
+    const n = data.items.filter(r => key==="all" || r.status===key).length;
+    if(n) $("filter").add(new Option(text+" ("+n+")",key));
+  }
+  function node(tag,text,cls) {
+    const el=document.createElement(tag);
+    if(text!==undefined) el.textContent=text;
+    if(cls) el.className=cls;
+    return el;
+  }
+  function excerpt(target, row) {
+    const box=$(target);
+    box.replaceChildren();
+    $(target+"page").textContent = row ? "Page "+row.page : "";
+    if (!row) {
+      const msg = shown[current].status==="existing" ? "This note is already present. No copy will be added." :
+        "No reliable destination. Keep the original note and check the revision manually.";
+      const p = node("p", msg);
+      p.id="fallback";
+      box.append(p);
+      return;
+    }
+    if(row.image) {
+      const fig=node("figure");
+      const img=node("img");
+      img.alt="Excerpt from page "+row.page;
+      img.src="data:image/png;base64,"+row.image.png;
+      fig.append(img);
+      for(const [x,y,w,h] of row.image.boxes) {
+        const overlay=node("i");
+        Object.assign(overlay.style,{left:x+"%",top:y+"%",width:w+"%",height:h+"%"});
+        fig.append(overlay);
+      }
+      box.append(fig);
+    }
+    const q=node("blockquote");
+    const [l,t,r]=row.quote;
+    q.append(l ? "…"+l+" ":"",node("mark",t || "(no readable selection)"),r ? " "+r+"…" : "");
+    box.append(q);
+    if (target==="dst") {
+      const kind = row.exact ? "Same normalized text" : "Changed text";
+      box.append(node("p",kind+" · Context match "+Math.round(row.left*100)+"% before, "+Math.round(row.right*100)+"% after","small"));
+    }
+  }
+  function navigate(i) {
+    current=i;
+    candidate=choices.get(shown[i]?.id) ?? 0;
+    render();
+    const tile=$("queue").children[current];
+    if (tile) {
+      const queue=$("queue");
+      const rect=tile.getBoundingClientRect(), parent=queue.getBoundingClientRect();
+      if(rect.top<parent.top || rect.bottom>parent.bottom) queue.scrollTop+=rect.top-parent.top;
+      if(rect.left<parent.left || rect.right>parent.right) queue.scrollLeft+=rect.left-parent.left;
+    }
+  }
+  function render(){
+    $("queue").replaceChildren();
+    $("meter").textContent = choices.size+" of "+data.items.length+" selected";
+    shown.forEach((row,i)=>{
+      const btn=node("button",undefined,"entry");
+      const status=manual.has(row.id) ? (choices.has(row.id) ? "Selected" : "Left out") : labels[row.status];
+      btn.setAttribute("aria-current",String(i===current));
+      btn.append(node("span","p. "+row.page,"page"),node("span",status,"badge "+row.status),
+        node("strong",row.quote[1]||row.kind),node("span",row.comment||row.reason,"summary"));
+      btn.onclick=()=>navigate(i);
+      $("queue").append(btn);
+    });
+    const r=shown[current];
+    $("empty").hidden=!!r;
+    $("card").hidden=$("actions").hidden=!r;
+    if(!r)return;
+    $("counter").textContent=(current+1)+" / "+shown.length;
+    $("prev").disabled=current===0;
+    $("next").disabled=current===shown.length-1;
+    $("headline").textContent=r.quote[1].length>110 ? r.quote[1].slice(0,106)+"…" : (r.quote[1] || r.kind);
+    $("state").textContent=labels[r.status]+" · "+r.kind;
+    $("state").className="badge "+r.status;
+    $("comment").hidden=!r.comment;
+    $("comment").textContent=r.comment;
+    $("reason").textContent=r.reason;
+    excerpt("src",r);
+    excerpt("dst",r.options[candidate]);
+    $("options").replaceChildren();
+    if(r.options.length>1) r.options.forEach((o,i)=>{
+      const tab=node("button","Option "+(i+1)+" · p. "+o.page);
+      tab.setAttribute("aria-pressed",String(i===candidate));
+      tab.onclick=()=>{candidate=i;render();};
+      $("options").append(tab);
+    });
+    const chosen=choices.get(r.id);
+    $("selection").textContent=chosen===undefined?"Excluded from export":"Selected · option "+(chosen+1)+" on page "+r.options[chosen].page;
+    $("choose").disabled=chosen===candidate || !r.options.length;
+    $("skip").disabled=chosen===undefined;
+  }
+  function filter(){
+    shown=data.items.filter(r=>$("filter").value==="all" || $("filter").value===r.status);
+    navigate(0);
+  }
+  function update(include){
+    const id=shown[current].id;
+    if(include) choices.set(id,candidate); else choices.delete(id);
+    manual.add(id);
+    changed=true;
+    $("feedback").textContent="Changes not saved";
+    render();
+  }
+  $("filter").onchange=filter;
+  $("showall").onclick=()=>{$("filter").value="all";filter();};
+  $("prev").onclick=()=>navigate(current-1);
+  $("next").onclick=()=>navigate(current+1);
+  $("choose").onclick=()=>update(true);
+  $("skip").onclick=()=>update(false);
+  $("save").onclick=()=>{
+    const body=JSON.stringify({plan:data.plan,choices:Object.fromEntries(choices)},null,2);
+    const url=URL.createObjectURL(new Blob([body],{type:"application/json"}));
+    const link=node("a");
+    link.href=url;
+    link.download="decisions.json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    changed=false;
+    $("feedback").textContent="Use decisions.json with the apply command.";
+  };
+  window.addEventListener("beforeunload",e=>{if(changed){e.preventDefault();e.returnValue="";}});
+  navigate(0);
+}
+</script>
+</body>
+</html>
