@@ -2,7 +2,7 @@
 
 **Move highlights and comments to a revised PDF.** Compare the old and new passages side by side, check changed wording, then save a separate copy. Works offline after installation. English and Chinese interfaces are included.
 
-[中文指南](GUIDE.zh-CN.md) · [Five-pair evaluation](REVISIONS.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
+[中文指南](GUIDE.zh-CN.md) · [Output comparison](COMPARISON.md) · [Changed text](EDITS.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
 
 ## Try it before installing
 
@@ -30,6 +30,8 @@ python studio.py
 1. The studio opens a private loopback URL in your browser. Click **Try the example**, or choose the old and revised PDFs and click **Compare PDFs**.
 2. Select a note in the queue. If there are several possible locations, preview each one. **Use this location** confirms a choice. **Leave out** removes it from the export. Switching languages preserves your choices.
 3. Check the selection count, then **Save new PDF**. Open the downloaded `*-reviewed.pdf` to confirm the annotations. Keep both originals. If your browser asks where to save, choose a new filename.
+
+The **Chinese library guide** sample has six notes. Two reservations move with their sections. The loan extension changes from seven to fourteen days. A photo rule gains a negation. One desk becomes a self-service terminal. A paper receipt requirement disappears from one section but still appears in another. The review shows the point where the surrounding phrases meet, keeping the deleted note out of the export. You can also generate this sample with `python margindrift.py demo --zh library-sample`.
 
 Use `python studio.py --no-browser` to print the private URL without opening a tab. Keep the URL private and stop the server with Ctrl+C when done. No account or cloud service is required. Use trusted PDFs on a single-user computer.
 
@@ -79,6 +81,7 @@ Zotero stores its own marks in its database. First [export a copy with embedded 
 
 - **Ready** requires exact normalized text, sufficiently strong context on both sides, and a clear lead over competing occurrences. Matching backwards must also identify the original passage. Ready items are preselected. The percentages measure text similarity.
 - **Check** includes competing matches, changed wording and some changes to nearby quantities or negation. A changed selection may be proposed when both flanks survive. For short edits the review shows the old and new text, numbers or negation side by side. Check whether the old note still makes sense.
+- When a unique pair of nearby phrases identifies a rewrite, the review can show replacement text even when the original words also occur elsewhere. If the two phrases now meet, the old selection may have moved or disappeared. This is evidence about one location. Look elsewhere in the document if you suspect a move.
 - **Unresolved** covers unsupported annotations, no viable match and unsupported geometry. **Already present** covers an existing mark with the same location, type and comment. Both are excluded.
 - The output preserves highlights, underlines, strikeouts and squiggly underlines with basic color, opacity, author, subject and comment metadata. Existing markings in the revision are retained. Before writing, the program reopens the result in memory and checks the text span covered by each added mark.
 
@@ -88,7 +91,7 @@ This is a text-based tool for horizontal, selectable PDF text. It cannot reconst
 
 A page number can change between a preprint and publication. A short quotation may appear many times in the same paper. [Zotero readers have reported this problem](https://forums.zotero.org/discussion/125669/transfering-my-annotations-from-old-pdf-to-new-pdf). [pdf-annotations-transfer](https://github.com/maforn/pdf-annotations-transfer) is a useful alternative with exact and fuzzy search. MarginDrift emphasizes side-by-side evidence, explicit decisions and withholding uncertain matches.
 
-In [five real paper revisions](REVISIONS.md) a simple two-way context script correctly located 841 of 859 simulated highlights. MarginDrift preselected fewer, flagging cases such as nearby numbers that changed. The [earlier four-pair experiment](BENCHMARK.md) also tests synthetic nearby edits. Neither experiment measures real reader acceptance.
+In [five real paper revisions](REVISIONS.md) a simple two-way context script correctly located 841 of 859 simulated highlights. MarginDrift preselected fewer, flagging cases such as nearby numbers that changed. See the [reopened output PDFs comparison](COMPARISON.md) for precise coverage and the [edit diagnostics](EDITS.md) for what happens when highlighted words change. The [earlier four-pair experiment](BENCHMARK.md) also tests synthetic nearby edits. None measure real reader acceptance.
 
 ## Development
 

@@ -63,7 +63,8 @@ body:has(#launch:not([hidden])) > header :is(#meter,#save){display:none}
   </fieldset>
   <div id="controls">
     <label><input id="lite" type="checkbox"><span data-zh="仅显示文字，省略页面截图">Text only, without page previews</span></label>
-    <button id="sample" data-zh="试用示例">Try the example</button>
+    <button id="library" data-zh="中文示例 · 图书馆">Chinese library guide</button>
+    <button id="sample" data-zh="英文示例 · 观测站">Try the example</button>
     <button id="compare" data-zh="开始比对" class="primary" disabled>Compare PDFs</button>
   </div>
   <p id="activity" role="status"></p>
@@ -109,12 +110,13 @@ document.addEventListener("DOMContentLoaded", () => {
         "请使用 studio.py 在终端显示的专用链接打开工作台。",
       ),
     );
-    byId("pair").disabled = byId("sample").disabled = true;
+    byId("pair").disabled = byId("library").disabled = byId("sample").disabled = true;
     return;
   }
   function busy(value) {
     byId("pair").disabled =
       byId("lite").disabled =
+      byId("library").disabled =
       byId("sample").disabled =
       byId("language").disabled =
         value;
@@ -205,7 +207,8 @@ document.addEventListener("DOMContentLoaded", () => {
       "正在定位批注并比对前后文…",
     );
     try {
-      const files = sample ? await Promise.all([demo("notes.pdf"), demo("revision.pdf")]) : pair.slice();
+      const suffix = sample === "zh" ? "-zh.pdf" : ".pdf";
+      const files = sample ? await Promise.all([demo("notes" + suffix), demo("revision" + suffix)]) : pair.slice();
       const response = await request(files, byId("lite").checked ? "/text" : "/plan");
       const plan = await response.json();
       plan.old = files[0].name;
@@ -230,7 +233,8 @@ document.addEventListener("DOMContentLoaded", () => {
       busy(false);
     }
   }
-  byId("sample").onclick = () => compare(true);
+  byId("sample").onclick = () => compare("en");
+  byId("library").onclick = () => compare("zh");
   byId("compare").onclick = () => compare(false);
 });
 </script>

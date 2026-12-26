@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 FILE_LIMIT = 32 * 1024 * 1024
 CHOICE_LIMIT = 65536
 MAX_BODY = 8 + 2 * FILE_LIMIT + CHOICE_LIMIT
-SAMPLES = {"/notes.pdf", "/revision.pdf"}
+SAMPLES = {"/notes.pdf", "/revision.pdf", "/notes-zh.pdf", "/revision-zh.pdf"}
 
 
 def unpack(body, apply):

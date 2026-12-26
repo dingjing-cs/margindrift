@@ -188,6 +188,9 @@ const translation = {
   "Too many identical occurrences": "同文片段过多",
   "No supported destination": "未找到合适的落点",
   "Selected text changed": "选中文字有改动",
+  "Extra text beside the selection": "选区旁边新增了文字，请核对语义是否变化",
+  "Competing exact and revised passages": "同时找到原句和可能的改写，请对照位置后选择",
+  "Surrounding phrases now meet without the selection": "新版前后文已经相连，原选区在这里已消失",
   "Similar passages compete": "有多处相似段落",
   "Selection is very short": "选中文字太短",
   "Surrounding text changed": "前后文有改动",
@@ -358,10 +361,28 @@ function start(data, exportPdf, back) {
     const sep = (a, b) => (cjk.test(a.slice(-1) + b[0]) ? "" : " ");
     q.append(
       l ? "…" + l + sep(l, selected) : "",
-      node("mark", selected || t("(no readable selection)", "（没有可读选区）")),
+      node(
+        "mark",
+        row.gap
+          ? t("[gap closed]", "〔原选区已消失〕")
+          : selected || t("(no readable selection)", "（没有可读选区）"),
+      ),
       r ? sep(selected, r) + r + "…" : "",
     );
     box.append(q);
+    if (row.gap) {
+      box.append(
+        node(
+          "p",
+          t(
+            "The surrounding text now joins here. Check for a deletion or move. No mark will be added.",
+            "原来的前后文在此处相接。请检查文字是否已删除或移到其他位置。此条不会写入新版。",
+          ),
+          "small",
+        ),
+      );
+      return;
+    }
     if (target === "dst") {
       const kind = row.exact
         ? chinese
@@ -469,7 +490,7 @@ function start(data, exportPdf, back) {
           );
     showChanges(r.options[candidate]);
     excerpt("src", r);
-    excerpt("dst", r.options[candidate]);
+    excerpt("dst", r.options[candidate] || r.gap);
     $("options").replaceChildren();
     if (r.options.length > 1)
       r.options.forEach((o, i) => {

@@ -53,6 +53,65 @@ def context(a, b):
     )
 
 
+def unique_gap(text, left, right, limit, cap):
+    """Only count neighbours in the right order and within the edit budget."""
+    found = None
+    for n, i in enumerate(occurrences(text, left, cap=cap + 1)):
+        if n >= cap:
+            return None
+        start = i + len(left)
+        window = text[start : start + limit + len(right)]
+        for offset in occurrences(window, right, cap=2):
+            if found is not None:
+                return None
+            found = (start, start + offset)
+    return found
+
+
+def bracket(old, new, a, b, *, reverse=False, cap=MAX_OCCURRENCES):
+    """Try long anchors first. Shorten only when the pair cannot locate a gap."""
+    for width in (42, 24, 16, 12, 9, 6):
+        if min(a, len(old) - b) < width:
+            continue
+        left, right = old[a - width : a], old[b : b + width]
+        gap = unique_gap(new, left, right, b - a + 100, cap)
+        if gap is None:
+            continue
+        if reverse and unique_gap(old, left, right, b - a + 100, cap) != (a, b):
+            return None
+        return gap
+    return None
+
+
+def edit_bounds(old, new, a, b):
+    """Locate a proposed rewrite or a closed gap, never an automatic transfer."""
+    if not 0 < b - a <= 600 or min(a, len(old) - b) < 6:
+        return None
+    width = min(24, a, len(old) - b)
+    if old[a - width : b + width] in new:
+        return None
+    gap = bracket(old, new, a, b, reverse=True)
+    if gap:
+        i, j = gap
+        if j - i <= 600 and new[i:j] != old[a:b]:
+            return gap
+    return None
+
+
+def match_at(old, new, a, b, start, end):
+    """Score a proposal between known boundaries for manual review."""
+    left = old[max(0, a - WINDOW) : a][::-1]
+    right = old[b : b + WINDOW]
+    return Match(
+        start,
+        end,
+        old[a:b] == new[start:end],
+        context(left, new[max(0, start - WINDOW) : start][::-1]),
+        context(right, new[end : end + WINDOW]),
+        likeness(old[a:b], new[start:end]),
+    )
+
+
 def propose(old, new, a, b):
     """Rank exact spans and bounded revisions between two nearby anchors."""
     quote = old[a:b]

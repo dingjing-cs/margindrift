@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pymupdf as pdf
 
-from anchors import propose
+from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
 from pdfmarks import SUPPORTED, TextMap, copy_mark
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -141,6 +141,38 @@ def wording_check(before, after):
     return AUTO
 
 
+def edit_candidates(old, new, a, b, bounds, others):
+    """Keep an intact word range when extra words were inserted beside it."""
+    start, end = bounds
+    quote = old.text[a:b]
+    n = len(quote)
+    positions = []
+    if end - start > n:
+        if new.text.startswith(quote, start) and new.glyphs[start + n].space:
+            positions.append((start, start + n))
+        if new.text.endswith(quote, start, end) and new.glyphs[end - n].space:
+            positions.append((end - n, end))
+    if len(positions) != 1:
+        positions = []
+    reason = "Extra text beside the selection" if positions else "Selected text changed"
+    positions.append(bounds)
+    matches = [match_at(old.text, new.text, a, b, i, j) for i, j in positions]
+    matches.extend(m for m in others if (m.start, m.end) not in positions)
+    # A short anchor pair can enclose an unrelated edit. Keep a stronger
+    # unchanged passage first, but require review of both interpretations.
+    if not matches[0].exact and others and others[0].exact:
+        exact, edited = others[0], matches[0]
+        if (
+            (exact.end <= start or exact.start >= end)
+            and max(exact.left, exact.right) >= 0.9
+            and exact.left + exact.right > edited.left + edited.right + 0.2
+        ):
+            matches.remove(exact)
+            matches.insert(0, exact)
+            reason = "Competing exact and revised passages"
+    return matches[:MAX_PROPOSALS], reason
+
+
 def analyze(old_doc, new_doc, images=True):
     old, new = TextMap(old_doc), TextMap(new_doc)
     if not new.text:
@@ -183,7 +215,30 @@ def analyze(old_doc, new_doc, images=True):
             row["quote"] = old.snippet(a, b)
             if images:
                 row["image"] = preview(page, old.geometry(a, b)[1])
+            bounds = edit_bounds(old.text, new.text, a, b)
+            if bounds and bounds[0] == bounds[1]:
+                row["reason"] = "Surrounding phrases now meet without the selection"
+                pos = bounds[0]
+                before, after = new.glyphs[pos - 1 : pos + 1]
+                if before.page == after.page:
+                    gap = {
+                        "page": after.page + 1,
+                        "quote": new.snippet(pos, pos),
+                        "gap": True,
+                    }
+                    if images:
+                        crop = preview(
+                            new_doc[after.page],
+                            [pdf.Rect(before.box), pdf.Rect(after.box)],
+                        )
+                        if crop:
+                            crop["boxes"] = []
+                            gap["image"] = crop
+                    row["gap"] = gap
+                continue
             candidates, reason = propose(old.text, new.text, a, b)
+            if bounds:
+                candidates, reason = edit_candidates(old, new, a, b, bounds, candidates)
             row["reason"] = reason
             for index, c in enumerate(candidates):
                 try:
@@ -365,12 +420,13 @@ def main():
             )
     sp = sub.add_parser("demo", help="Generate sample inputs and an offline review")
     sp.add_argument("folder", type=Path)
+    sp.add_argument("--zh", action="store_true", help="Use the Chinese library guide")
     args = parser.parse_args()
     try:
         if args.action == "demo":
             from demo import create_demo
 
-            old, new = create_demo(args.folder)
+            old, new = create_demo(args.folder, chinese=args.zh)
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)
         else:

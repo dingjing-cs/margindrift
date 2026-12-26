@@ -114,6 +114,38 @@ class LocalStudio(unittest.TestCase):
         self.assertIn(b"No embedded annotations", message)
         self.assertEqual(self.request("/apply", self.files)[0], 400)
 
+    def test_library_example_with_moved_pages_and_a_deleted_requirement(self):
+        files = pair(
+            self.request("/notes-zh.pdf")[1], self.request("/revision-zh.pdf")[1]
+        )
+        code, body = self.request("/plan", files)
+        self.assertEqual(code, 200)
+        data = json.loads(body)
+        rows = data["items"]
+        self.assertEqual(
+            [r["status"] for r in rows],
+            ["ready", "review", "unresolved", "ready", "review", "review"],
+        )
+        self.assertEqual([rows[i]["options"][0]["page"] for i in (0, 3)], [2, 1])
+        self.assertEqual(rows[1]["options"][0]["quote"][1], "14天")
+        self.assertTrue(rows[2]["gap"]["gap"])
+        self.assertEqual(rows[2]["options"], [])
+        self.assertIn(["negation-before", "", "不"], rows[4]["options"][0]["changes"])
+        self.assertEqual(rows[5]["options"][0]["quote"][1], "自助终端")
+        # Keep both credentials and the amended time limit, no other comments.
+        choices = {rows[i]["id"]: 0 for i in (0, 1, 3)}
+        request = json.dumps({"plan": data["plan"], "choices": choices}).encode()
+        code, answer = self.request("/apply", files + request)
+        self.assertEqual(code, 200)
+        with pdf.open(stream=answer, filetype="pdf") as pdf_out:
+            found = [
+                (p.number + 1, a.info["content"]) for p in pdf_out for a in p.annots()
+            ]
+        self.assertCountEqual(
+            found,
+            [(2, rows[0]["comment"]), (2, rows[1]["comment"]), (1, rows[3]["comment"])],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

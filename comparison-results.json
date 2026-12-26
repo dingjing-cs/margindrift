@@ -1,0 +1,337 @@
+{
+  "environment": {
+    "PyMuPDF": "1.26.5",
+    "RapidFuzz": "4.0.1",
+    "external": "maforn/pdf-annotations-transfer",
+    "python": "3.12.12",
+    "python-Levenshtein": "0.28.0",
+    "ref": "e45f454b9ae01a200ecdb03abc631b3fc9f3d240"
+  },
+  "external": {
+    "papers": {
+      "1207.7235": {
+        "long": {
+          "absent": 3,
+          "comment_modified": 2,
+          "exact": 33,
+          "extra": 19,
+          "extra_at_most_two": 3,
+          "extra_over_two": 16,
+          "extra_separated": 2,
+          "multiline_source": 20,
+          "total": 55
+        },
+        "short": {
+          "absent": 1,
+          "comment_modified": 6,
+          "elsewhere": 56,
+          "elsewhere_other_page": 56,
+          "exact": 39,
+          "extra": 41,
+          "extra_at_most_two": 10,
+          "extra_over_two": 31,
+          "extra_separated": 22,
+          "multiline_source": 10,
+          "total": 137
+        }
+      },
+      "1706.03734": {
+        "long": {
+          "absent": 1,
+          "comment_modified": 3,
+          "exact": 9,
+          "extra": 8,
+          "extra_at_most_two": 1,
+          "extra_over_two": 7,
+          "multiline_source": 10,
+          "total": 18
+        },
+        "short": {
+          "comment_modified": 1,
+          "elsewhere": 13,
+          "elsewhere_other_page": 13,
+          "exact": 9,
+          "extra": 8,
+          "extra_over_two": 8,
+          "extra_separated": 5,
+          "multiline_source": 3,
+          "total": 30
+        }
+      },
+      "1807.06209": {
+        "long": {
+          "absent": 5,
+          "comment_modified": 76,
+          "elsewhere": 1,
+          "exact": 67,
+          "extra": 141,
+          "extra_at_most_two": 10,
+          "extra_over_two": 131,
+          "extra_separated": 1,
+          "multiline_source": 143,
+          "partial": 1,
+          "total": 215
+        },
+        "short": {
+          "absent": 1,
+          "comment_modified": 62,
+          "elsewhere": 215,
+          "elsewhere_other_page": 215,
+          "exact": 172,
+          "extra": 202,
+          "extra_at_most_two": 39,
+          "extra_over_two": 163,
+          "extra_separated": 79,
+          "multiline_source": 83,
+          "total": 590
+        }
+      },
+      "2202.00057": {
+        "long": {
+          "absent": 15,
+          "comment_modified": 21,
+          "extra": 21,
+          "extra_over_two": 21,
+          "multiline_source": 26,
+          "total": 36
+        },
+        "short": {
+          "absent": 12,
+          "comment_modified": 15,
+          "elsewhere": 9,
+          "elsewhere_other_page": 8,
+          "extra": 8,
+          "extra_at_most_two": 3,
+          "extra_over_two": 5,
+          "multiline_source": 1,
+          "total": 29
+        }
+      },
+      "2210.05687": {
+        "long": {
+          "absent": 14,
+          "comment_modified": 6,
+          "exact": 7,
+          "extra": 9,
+          "extra_at_most_two": 1,
+          "extra_over_two": 8,
+          "multiline_source": 13,
+          "total": 30
+        },
+        "short": {
+          "absent": 9,
+          "comment_modified": 6,
+          "elsewhere": 53,
+          "elsewhere_other_page": 53,
+          "exact": 7,
+          "extra": 4,
+          "extra_over_two": 4,
+          "extra_separated": 4,
+          "multiline_source": 2,
+          "total": 73
+        }
+      }
+    },
+    "summary": {
+      "long": {
+        "absent": 38,
+        "comment_modified": 108,
+        "elsewhere": 1,
+        "exact": 116,
+        "extra": 198,
+        "extra_at_most_two": 15,
+        "extra_over_two": 183,
+        "extra_separated": 3,
+        "multiline_source": 212,
+        "partial": 1,
+        "total": 354
+      },
+      "short": {
+        "absent": 23,
+        "comment_modified": 90,
+        "elsewhere": 346,
+        "elsewhere_other_page": 345,
+        "exact": 227,
+        "extra": 263,
+        "extra_at_most_two": 52,
+        "extra_over_two": 211,
+        "extra_separated": 110,
+        "multiline_source": 99,
+        "total": 859
+      }
+    }
+  },
+  "ready": {
+    "papers": {
+      "1207.7235": {
+        "long": {
+          "absent": 19,
+          "exact": 36,
+          "multiline_source": 20,
+          "total": 55
+        },
+        "short": {
+          "absent": 20,
+          "exact": 117,
+          "multiline_source": 10,
+          "total": 137
+        }
+      },
+      "1706.03734": {
+        "long": {
+          "absent": 10,
+          "exact": 8,
+          "multiline_source": 10,
+          "total": 18
+        },
+        "short": {
+          "absent": 7,
+          "exact": 23,
+          "multiline_source": 3,
+          "total": 30
+        }
+      },
+      "1807.06209": {
+        "long": {
+          "absent": 36,
+          "exact": 179,
+          "multiline_source": 143,
+          "total": 215
+        },
+        "short": {
+          "absent": 41,
+          "exact": 549,
+          "multiline_source": 83,
+          "total": 590
+        }
+      },
+      "2202.00057": {
+        "long": {
+          "absent": 11,
+          "exact": 25,
+          "multiline_source": 26,
+          "total": 36
+        },
+        "short": {
+          "absent": 5,
+          "exact": 24,
+          "multiline_source": 1,
+          "total": 29
+        }
+      },
+      "2210.05687": {
+        "long": {
+          "absent": 19,
+          "exact": 11,
+          "multiline_source": 13,
+          "total": 30
+        },
+        "short": {
+          "absent": 20,
+          "exact": 53,
+          "multiline_source": 2,
+          "total": 73
+        }
+      }
+    },
+    "summary": {
+      "long": {
+        "absent": 95,
+        "exact": 259,
+        "multiline_source": 212,
+        "total": 354
+      },
+      "short": {
+        "absent": 93,
+        "exact": 766,
+        "multiline_source": 99,
+        "total": 859
+      }
+    }
+  },
+  "simple": {
+    "papers": {
+      "1207.7235": {
+        "long": {
+          "absent": 4,
+          "exact": 51,
+          "multiline_source": 20,
+          "total": 55
+        },
+        "short": {
+          "absent": 6,
+          "exact": 131,
+          "multiline_source": 10,
+          "total": 137
+        }
+      },
+      "1706.03734": {
+        "long": {
+          "absent": 2,
+          "exact": 16,
+          "multiline_source": 10,
+          "total": 18
+        },
+        "short": {
+          "exact": 30,
+          "multiline_source": 3,
+          "total": 30
+        }
+      },
+      "1807.06209": {
+        "long": {
+          "absent": 7,
+          "exact": 208,
+          "multiline_source": 143,
+          "total": 215
+        },
+        "short": {
+          "absent": 12,
+          "exact": 578,
+          "multiline_source": 83,
+          "total": 590
+        }
+      },
+      "2202.00057": {
+        "long": {
+          "absent": 1,
+          "exact": 35,
+          "multiline_source": 26,
+          "total": 36
+        },
+        "short": {
+          "exact": 29,
+          "multiline_source": 1,
+          "total": 29
+        }
+      },
+      "2210.05687": {
+        "long": {
+          "absent": 4,
+          "exact": 26,
+          "multiline_source": 13,
+          "total": 30
+        },
+        "short": {
+          "exact": 73,
+          "multiline_source": 2,
+          "total": 73
+        }
+      }
+    },
+    "summary": {
+      "long": {
+        "absent": 18,
+        "exact": 336,
+        "multiline_source": 212,
+        "total": 354
+      },
+      "short": {
+        "absent": 18,
+        "exact": 841,
+        "multiline_source": 99,
+        "total": 859
+      }
+    }
+  }
+}

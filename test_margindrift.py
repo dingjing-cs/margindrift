@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf as pdf
 
-from anchors import propose
+from anchors import edit_bounds, propose
 from demo import create_demo
 from margindrift import AUTO, analyze, contrast, file_key, report, run, wording_check
 from pdfmarks import TextMap
@@ -44,6 +44,16 @@ class Locator(unittest.TestCase):
         self.assertNotEqual(
             self.find("missing", "x" * 80 + "missing" + "z" * 80)[1], AUTO
         )
+
+    def test_edit_bounds_require_both_unique_neighbours_in_order(self):
+        l, r = self.left, self.right
+        old = l + "abriefphrase" + r
+        a, b = len(l), len(l) + len("abriefphrase")
+        self.assertEqual(edit_bounds(old, l + r, a, b), (a, a))
+        self.assertEqual(edit_bounds(old, l + "new" + r, a, b), (a, a + 3))
+        for changed in (l + r + l + r, old, r + l, l + "s" * 200 + r):
+            self.assertIsNone(edit_bounds(old, changed, a, b))
+        self.assertIsNone(edit_bounds(old + old, l + r, a, b))
 
     def test_explicit_numbers_and_negation(self):
         x = self.left + "1.5kg" + "signal" + self.right
@@ -300,6 +310,93 @@ class PdfReview(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         mapping.coverage(0, [box])
+
+    def test_search_quad_with_slight_slant_survives_pdf_round_trip(self):
+        with pdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((72, 72), "left green sensor right")
+            box = page.search_for("green sensor")[0]
+            quad = pdf.Quad(box.tl, box.tr + (0, 1), box.bl, box.br + (0, 1))
+            page.add_highlight_annot([quad])
+            with pdf.open(stream=doc.tobytes(), filetype="pdf") as reopened:
+                pg = reopened[0]
+                mark = next(pg.annots())
+                mapping = TextMap(reopened)
+                a, b = mapping.locate(0, mark.vertices)
+                self.assertEqual(mapping.read(a, b), "green sensor")
+
+    def test_closed_gap_shows_evidence_and_excludes_an_unrelated_match(self):
+        left = "Record the temperature and identify the station before handling"
+        right = "in the lab and sign the sample form before leaving the room."
+        with pdf.open() as old, pdf.open() as new:
+            src = old.new_page()
+            src.insert_text((24, 60), left + " the samples " + right, fontsize=8)
+            src.add_highlight_annot(src.search_for("the samples"))
+            dst = new.new_page()
+            dst.insert_text((24, 60), left + " " + right, fontsize=8)
+            dst.insert_text(
+                (24, 100), "Elsewhere the samples might still be mentioned."
+            )
+            items, _ = analyze(old, new, True)
+            self.assertEqual(items[0]["status"], "unresolved")
+            self.assertEqual(items[0]["options"], [])
+            gap = items[0]["gap"]
+            self.assertEqual(gap["page"], 1)
+            self.assertEqual(gap["quote"][1], "")
+            self.assertTrue(gap["quote"][0].endswith("handling"))
+            self.assertTrue(gap["quote"][2].startswith("in the lab"))
+            self.assertEqual(gap["image"]["boxes"], [])
+
+    def test_major_rewrite_has_a_candidate_but_is_never_preselected(self):
+        left = "After checking the room temperature and humidity, place"
+        right = "on the table before the inspector arrives and record the time."
+        with pdf.open() as old, pdf.open() as new:
+            src = old.new_page()
+            src.insert_text(
+                (24, 60), left + " three long copper rods " + right, fontsize=8
+            )
+            src.add_underline_annot(src.search_for("three long copper rods"))
+            dst = new.new_page()
+            dst.insert_text((24, 60), left + " ice " + right, fontsize=8)
+            items, _ = analyze(old, new, False)
+            self.assertEqual(items[0]["status"], "review")
+            self.assertEqual(items[0]["options"][0]["quote"][1], "ice")
+
+    def test_inserted_neighbour_is_not_part_of_the_exact_words(self):
+        left = "The collection team in the field should examine the"
+        right = "before returning to the office for the evening briefing."
+        for source, target, expected in [
+            ("sample bottle", "sample bottle and cap", "sample bottle"),
+            ("sample bottle", "new sample bottle", "sample bottle"),
+            ("8 minutes", "18 minutes", "18 minutes"),
+            ("12", "120", "120"),
+        ]:
+            with self.subTest(target=target), pdf.open() as old, pdf.open() as new:
+                p = old.new_page()
+                p.insert_text((24, 60), f"{left} {source} {right}", fontsize=8)
+                p.add_highlight_annot(p.search_for(source))
+                new.new_page().insert_text(
+                    (24, 60), f"{left} {target} {right}", fontsize=8
+                )
+                rows, _ = analyze(old, new, False)
+                self.assertEqual(rows[0]["status"], "review")
+                self.assertEqual(rows[0]["options"][0]["quote"][1], expected)
+
+    def test_slanted_quad_ignores_empty_corner_and_refuses_extreme_skew(self):
+        with pdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((72, 72), "ABCDEFGHIJ", fontname="cour")
+            mapping = TextMap(doc)
+            a, b, _, d = mapping.glyphs[0].box
+            y = (b + d) / 2
+            end = mapping.glyphs[-1].box[2]
+            # Top edge crosses the center line after the fifth character.
+            vertices = [(a, y - 1), (end, y + 1), (a, y + 8), (end, y + 10)]
+            self.assertEqual(mapping.locate(0, vertices), (0, 5))
+            with self.assertRaisesRegex(ValueError, "Skewed"):
+                mapping.locate(
+                    0, [(a, y - 1), (end, y + 17), (a, y + 8), (end, y + 26)]
+                )
 
 
 if __name__ == "__main__":

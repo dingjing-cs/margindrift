@@ -72,12 +72,139 @@ def sheet(revised):
     return buf.getvalue()
 
 
-def create_demo(folder):
+def library_guide(revised):
+    """An original Chinese example with a deletion, a policy change and two page moves."""
+    reading = [
+        (
+            "到馆取书",
+            [
+                "线上选书后，请等候馆员发送到馆通知。取书当天，先在",
+                "入口处出示预约凭证，确认取书楼层和书架编号，再前往",
+                "对应的取书区。离馆前请核对书名、册数和归还日期。",
+            ],
+            "预约凭证",
+            "普通借阅可以直接出示手机上的二维码吗？",
+        ),
+        (
+            "延长借期",
+            [
+                "普通图书到期前，读者可以在个人借阅页面申请一次续借。",
+                "续借成功后，借期自动延长"
+                + ("14" if revised else "7")
+                + "天。如果已有其他读者预约",
+                "该书，请按原定日期归还，以免影响后续读者的取书安排。",
+            ],
+            "7天",
+            "日历提醒原来按一周设置，改版后要重新确认。",
+        ),
+        (
+            "代还手续",
+            [
+                "委托他人代还成套资料前，请清点书册与随书附件。代还人",
+                "到馆时需携带借阅卡"
+                + ("" if revised else "和纸质回执")
+                + "，交由值班馆员核实。",
+                "办完手续后，原借阅人可以在个人页面查看归还记录。",
+            ],
+            "和纸质回执",
+            "代还也要打印这张回执吗？",
+        ),
+    ]
+    archive = [
+        (
+            "查阅特藏",
+            [
+                "申请查阅特藏资料时，请在预约表中注明研究用途和馆藏号。",
+                "收到确认邮件后，请带上预约凭证和纸质回执，到特藏阅览室",
+                "前台签到。工作人员会按照预约清单逐件取出所需资料。",
+            ],
+            "预约凭证",
+            "特藏阅览室的预约单和普通取书码不同。",
+        ),
+        (
+            "影像记录",
+            [
+                "阅览桌旁设有专用记录区。完成登记并向工作人员说明用途",
+                "后，读者"
+                + ("不" if revised else "")
+                + "可以拍照留存。整理研究笔记时，请同时记下",
+                "资料的馆藏号、册次和页码，方便下次到馆查阅原件。",
+            ],
+            "拍照留存",
+            "原来可以拍照，出发前再核对一下。",
+        ),
+        (
+            "离馆登记",
+            [
+                "本次查阅结束后，请按领取时的顺序整理资料。经工作人员",
+                "逐项核对无误后，请到"
+                + ("自助终端" if revised else "人工柜台")
+                + "完成离馆登记。",
+                "登记凭条将在当天闭馆前发送至读者的电子邮箱。",
+            ],
+            "人工柜台",
+            "需要找馆员办理吗？",
+        ),
+    ]
+    groups = [("普通借阅", reading), ("特藏阅览", archive)]
+    with pdf.open() as doc:
+        doc.set_metadata({"title": "林间图书馆 · 读者手册（虚构示例）"})
+        for number, (title, sections) in enumerate(
+            groups[::-1] if revised else groups, 1
+        ):
+            page = doc.new_page(width=510, height=660)
+            ink = (0.10, 0.20, 0.24)
+            pine = (0.05, 0.39, 0.36)
+            page.draw_rect(pdf.Rect(0, 0, 510, 12), color=None, fill=pine)
+
+            def line(y, text, size=13, color=ink, page=page):
+                page.insert_text(
+                    (42, y), text, fontname="china-s", fontsize=size, color=color
+                )
+
+            line(
+                51,
+                "林间图书馆　／　读者手册　　" + ("修订版" if revised else "初版"),
+                12,
+                pine,
+            )
+            line(103, title, 31)
+            for index, (heading, body, quote, comment) in enumerate(sections):
+                top = 158 + index * 150
+                line(top, heading, 17, pine)
+                for i, part in enumerate(body):
+                    line(top + 31 + i * 23, part)
+                if not revised:
+                    quads = page.search_for(quote, quads=True)
+                    if len(quads) != 1:
+                        raise RuntimeError("Missing or ambiguous sample highlight")
+                    mark = page.add_highlight_annot(quads)
+                    mark.set_info(title="读者", content=comment)
+                    mark.update()
+            page.draw_line((42, 590), (468, 590), color=pine, width=0.7)
+            line(
+                618,
+                "虚构示例　　仅用于演示批注迁移　　　　　　　　　第"
+                + str(number)
+                + "页",
+                11,
+                pine,
+            )
+        return doc.tobytes(deflate=True, no_new_id=True)
+
+
+def create_demo(folder, chinese=False):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
-    old, new = folder / "notes.pdf", folder / "revision.pdf"
+    suffix = "-zh" if chinese else ""
+    old, new = folder / f"notes{suffix}.pdf", folder / f"revision{suffix}.pdf"
     if any(p.exists() for p in (old, new, folder / "review.html")):
         raise FileExistsError("Use a new demo directory.")
+    if chinese:
+        for target, revised in [(old, False), (new, True)]:
+            with target.open("xb") as out:
+                out.write(library_guide(revised))
+        return old, new
     with pdf.open(stream=sheet(False), filetype="pdf") as doc:
         for p, quote, kind, note in [
             (0, "spare sensor", "highlight", "Pack a dry case for this unit."),

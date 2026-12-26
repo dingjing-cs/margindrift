@@ -143,9 +143,21 @@ class TextMap:
         boxes = []
         for i in range(0, len(vertices), 4):
             quad = pdf.Quad(vertices[i : i + 4])
-            if not quad.is_rectangular:
+            bounds = quad.rect
+            if bounds.is_empty or bounds.is_infinite or not quad.is_convex:
                 raise ValueError("Skewed annotation")
-            boxes.append(quad.rect)
+            if quad == bounds.quad:
+                boxes.append(bounds)
+                continue
+            # Search highlights spanning different font runs may have slightly
+            # sloping edges. Do not count glyphs in the empty corners.
+            top, bottom = (quad.ul, quad.ur), (quad.ll, quad.lr)
+            if any(
+                l.x >= r.x or abs(l.y - r.y) > bounds.height / 2
+                for l, r in (top, bottom)
+            ) or any(u.y >= v.y for u, v in zip(top, bottom)):
+                raise ValueError("Skewed annotation")
+            boxes.append(quad)
         return self.coverage(page_no, boxes)
 
     def coverage(self, page_no, boxes):
@@ -160,12 +172,16 @@ class TextMap:
             self._centers[page_no] = sorted(centers)
         centers = self._centers[page_no]
         indices = set()
-        for rect in boxes:
+        for shape in boxes:
+            tilted = isinstance(shape, pdf.Quad)
+            rect = shape.rect if tilted else shape
             first = bisect_left(centers, (rect.y0,))
             last = bisect_left(centers, (rect.y1,))
             line = None
-            for _, x, k in centers[first:last]:
+            for y, x, k in centers[first:last]:
                 if rect.x0 <= x < rect.x1:
+                    if tilted and pdf.Point(x, y) not in shape:
+                        continue
                     if line is not None and self.glyphs[k].line != line:
                         raise ValueError(
                             "One markup rectangle overlaps multiple text lines"
