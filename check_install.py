@@ -68,6 +68,14 @@ def check():
                 path.read_text("utf8").split("const model = ", 1)[1]
             )[0]
 
+        run("demo", "--birdwalk", "birdwalk")
+        walk = review(root / "birdwalk" / "review.html")
+        assert [i["status"] for i in walk["items"]] == [
+            "ready",
+            "ready",
+            "review",
+            "ready",
+        ]
         m = review(sample / "review.html")
         assert m["plan"] == review(root / "only-text.html")["plan"]
         picks = json.dumps({"plan": m["plan"], "choices": {"1": 0}})

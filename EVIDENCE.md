@@ -49,3 +49,34 @@ python evidence.py /path/to/inputs
 ```
 
 The script prints only counts and identifiers. We got the same counts with PyMuPDF 1.27.2.3. The two additional readers are only needed for the experiment.
+
+## A further check on 11 unseen revision pairs
+
+We froze the [0.10.0 transfer code](https://github.com/dingjing-cs/margindrift/tree/34ef5311323bc92cc7be3baf6ea06e5e79d38bf6) before downloading these pairs. We sorted test papers by the number of distinct filtered evidence strings, most first, breaking ties by arXiv ID. After excluding 16 previously screened papers, 58 had at least eight strings. We used all 11 for which arXiv metadata indicated revisions. Every pair was available. The values below include the paper with zero eligible strings.
+
+| Paper | v1 compared with | Strings | Eligible in v1 | Unique match in revision | Preselected | Check | Unresolved |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1603.07252](https://arxiv.org/abs/1603.07252) | v3 | 10 | 2 | 1 | 1 | 0 | 1 |
+| [1606.07947](https://arxiv.org/abs/1606.07947) | v4 | 11 | 2 | 2 | 0 | 2 | 0 |
+| [1806.07042](https://arxiv.org/abs/1806.07042) | v4 | 9 | 0 | 0 | 0 | 0 | 0 |
+| [1907.12984](https://arxiv.org/abs/1907.12984) | v2 | 8 | 4 | 4 | 4 | 0 | 0 |
+| [1908.05908](https://arxiv.org/abs/1908.05908) | v2 | 9 | 6 | 5 | 5 | 1 | 0 |
+| [1908.06024](https://arxiv.org/abs/1908.06024) | v2 | 9 | 3 | 2 | 2 | 0 | 1 |
+| [1908.11046](https://arxiv.org/abs/1908.11046) | v3 | 9 | 8 | 6 | 2 | 6 | 0 |
+| [1911.03854](https://arxiv.org/abs/1911.03854) | v2 | 8 | 6 | 2 | 0 | 2 | 4 |
+| [1911.04474](https://arxiv.org/abs/1911.04474) | v3 | 13 | 5 | 4 | 4 | 1 | 0 |
+| [1911.12722](https://arxiv.org/abs/1911.12722) | v2 | 9 | 8 | 2 | 2 | 3 | 3 |
+| [2004.04060](https://arxiv.org/abs/2004.04060) | v2 | 10 | 3 | 3 | 3 | 0 | 0 |
+| Total | | 105 | 47 | 31 | 23 | 15 | 9 |
+
+Of the 47 simulated selections, 45 spanned multiple lines. The [simple rule](COMPARISON.md) exported all 31 unique matches with exact normalized text on the expected page. MarginDrift exported 23 by default and held eight for review. Those eight also landed correctly when the first proposal was accepted. Four were held for word boundaries, two for nearby numbers and two for surrounding text. This is extra review work.
+
+The other 16 selections had no unique reference in the revision. The simple rule skipped all 16. MarginDrift offered seven candidates and left nine unresolved. Two overlapping passages from 1911.12722 include a change from 7,451 to 7,961 sentences. Two other candidates differ only by a hyphen after normalization. The seven require inspection, with no ground truth about whether the original notes should move. We did not measure reader decisions or time savings.
+
+To repeat this check, keep the same test archive and save the 22 versioned PDFs in another directory. For example, the first pair uses `1603.07252v1.pdf` and `1603.07252v3.pdf`. You can skip the original five pairs when running this command.
+
+```sh
+python evidence.py /path/to/archive-directory --additional /path/to/22-pdfs
+```
+
+This runs only the 11 pairs, v1 to the listed revision. See `simple.independent_exact`, `ready.independent_exact`, `first.independent_exact` and `first.inspect` in the output. The same counts were reproduced with both PyMuPDF versions above. As in the first experiment, reference pages come from the same text mapping used to find candidates. Only output coverage is checked by separate PDF readers.

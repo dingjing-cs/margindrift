@@ -20,7 +20,7 @@ else:
     import pdfmarks
     import replies
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -608,8 +608,15 @@ def main():
             )
     sp = sub.add_parser("demo", help="Generate sample inputs and an offline review")
     sp.add_argument("folder", type=Path)
-    sp.add_argument("--zh", action="store_true", help="Use the Chinese library guide")
+    sp.add_argument(
+        "--zh", action="store_true", help="Use the Chinese version of the sample"
+    )
     sample = sp.add_mutually_exclusive_group()
+    sample.add_argument(
+        "--birdwalk",
+        action="store_true",
+        help="Check four comments whose highlighted words stayed the same",
+    )
     sample.add_argument(
         "--discussion",
         action="store_true",
@@ -639,6 +646,7 @@ def main():
                 chinese=args.zh,
                 discussion=args.discussion,
                 page_break=args.page_break,
+                birdwalk=args.birdwalk,
             )
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)

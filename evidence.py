@@ -24,6 +24,20 @@ PAPERS = {
     "1905.07562": 2,
     "2003.07459": 2,
 }
+# A second set, selected after freezing the transfer code at 34ef531.
+ADDITIONAL = {
+    "1908.11046": 3,
+    "1908.05908": 2,
+    "1806.07042": 4,
+    "1606.07947": 4,
+    "2004.04060": 2,
+    "1911.03854": 2,
+    "1603.07252": 3,
+    "1911.04474": 3,
+    "1907.12984": 2,
+    "1911.12722": 2,
+    "1908.06024": 2,
+}
 ARCHIVE = "72a52a41193e2838b8074f80ac074b94f956b84886c36a61c58a7df4171bdd72"
 
 
@@ -168,17 +182,25 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O to enable verification.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
+    parser.add_argument(
+        "--additional",
+        type=Path,
+        metavar="PDF_DIRECTORY",
+        help="Run only the additional 11 pairs in the forward direction using PDFs in this directory.",
+    )
     args = parser.parse_args()
     arc = args.inputs / "qasper-test.tgz"
     assert hashlib.sha256(arc.read_bytes()).hexdigest() == ARCHIVE
     with tarfile.open(arc) as f:
         papers = json.load(f.extractfile("qasper-test-v0.3.json"))
     results = {}
-    for reverse in (False, True):
+    pairs = ADDITIONAL if args.additional else PAPERS
+    root = args.additional or args.inputs
+    for reverse in (False,) if args.additional else (False, True):
         total = Counter()
         by_paper = {}
-        for key, v in PAPERS.items():
-            paths = [args.inputs / f"{key}v{i}.pdf" for i in (1, v)]
+        for key, v in pairs.items():
+            paths = [root / f"{key}v{i}.pdf" for i in (1, v)]
             if reverse:
                 paths.reverse()
             with TemporaryDirectory() as temp:

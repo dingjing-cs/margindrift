@@ -65,6 +65,10 @@ figure img{display:block;width:100%;height:auto}
 figure i{position:absolute;background:#ffe961b5;mix-blend-mode:multiply;pointer-events:none}
 blockquote{margin:12px 0;font:18px/1.6 Cambria,Georgia,serif;color:#425454;overflow-wrap:anywhere}
 mark{color:var(--ink);background:#fff1a2;padding:1px 0}
+#src .difference,#dst .difference{text-decoration-line:underline;text-decoration-thickness:2px;text-underline-offset:3px;font-weight:600}
+#src .difference{color:#893b19;text-decoration-style:dotted;background:#fbe6d9}
+#dst .difference{color:#145a4c;background:#d7efe6}
+#editHint{margin-top:10px;color:#395755;font-size:14px;line-height:1.55}
 .splitNotice{background:#fff5dd;padding:10px 14px;border-left:3px solid var(--amber);font-size:14px;line-height:1.6}
 .reason{font-size:15px;color:var(--mute);margin-top:6px}
 #changes{display:grid;gap:6px;margin-top:12px}
@@ -103,7 +107,14 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 .end{margin:14px auto 26px;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between}
 .end p{max-width:85ch}
 #fallback{padding:20px 0;color:var(--mute);line-height:1.7}
-@media(max-width:1050px){.compare{grid-template-columns:1fr}.layout{grid-template-columns:250px minmax(0,1fr)}header{gap:12px}#queue{max-height:75vh}}
+@media(max-width:1050px){.compare{gap:16px}.layout{grid-template-columns:245px minmax(0,1fr)}header{gap:12px}#queue{max-height:75vh}}
+@media(max-width:919px){.compare{grid-template-columns:1fr}}
+@media(min-width:736px) and (max-height:720px){
+header{min-height:60px}.layout{min-height:calc(100vh - 116px)}
+article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 12px;margin-bottom:10px}
+.compare{margin-top:12px}figure,blockquote{margin-block:6px}
+.actions,.entry{padding:8px 16px}#changes,#editHint{margin-top:6px}
+}
 @media(max-width:735px){header{flex-wrap:wrap;padding-block:14px}.brand{flex:1}#files{order:4;width:100%;flex-basis:100%}#meter{font-size:12px}
 .layout{display:block}nav{border-radius:10px 10px 0 0}nav .line{padding:10px 16px}#queue,#progress[open] + #queue{display:flex;max-height:none;min-height:0}
 .entry{flex:none;width:210px;border-right:1px solid var(--line)}main{border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}
@@ -160,6 +171,7 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
       <details id="thread" open hidden></details>
       <p class="reason" id="reason"></p>
       <div id="changes"></div>
+      <p id="editHint" hidden></p>
       <div class="compare">
         <section><div class="line"><h2 data-zh="原版">Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
         <section>
@@ -340,7 +352,7 @@ function restoreChoices(raw, data, allowSearch = false) {
     (!data.items.some((r) => r.status === view) || (current && rows.get(current).status !== view))
   )
     invalid();
-  return { restored, manual, current, view };
+  return { restored, manual, current, view, nearby: view === "ready" && file.nearby === true };
 }
 
 function saveText(name, mime, text) {
@@ -350,6 +362,83 @@ function saveText(name, mime, text) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// Index literal edits without rewriting PDF text. The snippet edges can
+// start in different places, so require another match beyond a nearby edit.
+function textEdits(source, target, side = 1) {
+  const empty = [[], []];
+  if (!source || !target || source === target || Math.max(source.length, target.length) > 4096)
+    return empty;
+  const tokens = (s) => {
+    const pieces = [
+      ...s.matchAll(
+        /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]\p{M}*|\p{N}+(?:[.,]\p{N}+)*|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{M}])+|\S/gu,
+      ),
+    ];
+    if (side === 0) pieces.reverse();
+    // Compare from the selection towards the nearest sentence boundary.
+    // Keep the punctuation itself as a possible alignment point.
+    if (side !== 1) {
+      const stop = pieces.findIndex(([word]) => /^[。！？.!?]$/u.test(word));
+      if (stop >= 0) pieces.length = stop + 1;
+    }
+    let distance = 0;
+    return pieces.map(({ 0: word, index }) => {
+      const key = word.normalize("NFC").replace(/[\ufb00-\ufb06]/g, (c) => c.normalize("NFKC"));
+      const token = { key, distance, start: index, end: index + word.length };
+      // Count wide CJK symbols as two columns in the local comparison window.
+      distance += /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(key) ? 2 : key.length;
+      return token;
+    });
+  };
+  const a = tokens(source),
+    b = tokens(target);
+  const m = a.length,
+    n = b.length;
+  if (!m || !n || Math.max(m, n) > 768 || m * n > 120000) return empty;
+  // A bounded longest common subsequence of words, numbers and CJK characters.
+  const table = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--)
+    for (let j = n - 1; j >= 0; j--)
+      table[i][j] =
+        a[i].key === b[j].key ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const edits = [[], []];
+  const push = (k, words, from, to) => {
+    if (from === to) return;
+    const first = words[from],
+      last = words[to - 1];
+    edits[k].push([Math.min(first.start, last.start), Math.max(first.end, last.end)]);
+  };
+  let i = 0,
+    j = 0;
+  while (i < m || j < n) {
+    if (i < m && j < n && a[i].key === b[j].key) {
+      i++;
+      j++;
+      continue;
+    }
+    const start = i,
+      from = j;
+    while ((i < m || j < n) && a[i]?.key !== b[j]?.key) {
+      if (j === n || (i < m && table[i + 1][j] >= table[i][j + 1])) i++;
+      else j++;
+    }
+    if (side !== 1) {
+      if (i === m || j === n || Math.max(a[start].distance, b[from].distance) > 24) break;
+      if (Math.max(i - start, j - from) > 10) continue;
+    }
+    push(0, a, start, i);
+    push(1, b, from, j);
+  }
+  if (side === 0) for (const group of edits) group.reverse();
+  return edits;
+}
+
+function compareWording(row, option) {
+  if (!option?.quote || option.parts || option.gap) return null;
+  const ranges = row.quote.map((text, i) => textEdits(text, option.quote[i], i));
+  return ranges.some(([a, b]) => a.length || b.length) ? ranges : null;
 }
 
 function start(data, exportPdf, back, search) {
@@ -376,6 +465,11 @@ function start(data, exportPdf, back, search) {
   const placed = new Map();
   let inspected = null;
   const pending = (row) => row.status === "review" && !manual.has(row.id);
+  // Keep this view stable as readers include, exclude or replace suggestions.
+  const nearby = new Set(
+    data.items.filter((r) => r.status === "ready" && compareWording(r, r.options[0])).map((r) => r.id),
+  );
+  const inView = (r, key) => (key === "nearby" ? nearby.has(r.id) : key === "all" || r.status === key);
   let current = 0,
     candidate = 0,
     changed = false;
@@ -398,8 +492,12 @@ function start(data, exportPdf, back, search) {
       existing: t("Already present", "已存在"),
     };
     $("save").textContent = saveLabel();
-    for (const [key, text] of Object.entries({ all: t("All", "全部"), ...labels })) {
-      const n = data.items.filter((r) => key === "all" || r.status === key).length;
+    for (const [key, text] of Object.entries({
+      all: t("All", "全部"),
+      ...labels,
+      nearby: t("Ready with edits", "可迁移 · 有改字"),
+    })) {
+      const n = data.items.filter((r) => inView(r, key)).length;
       if (n) $("filter").add(new Option(text + " (" + n + ")", key));
     }
     $("filter").value = previous;
@@ -413,7 +511,7 @@ function start(data, exportPdf, back, search) {
     if (cls) el.className = cls;
     return el;
   }
-  function excerpt(target, row) {
+  function excerpt(target, row, edits) {
     const box = $(target);
     box.replaceChildren();
     $(target + "page").textContent = row ? pagesOf(row) : "";
@@ -454,10 +552,10 @@ function start(data, exportPdf, back, search) {
       }
       return;
     }
-    drawPassage(box, row);
+    drawPassage(box, row, edits);
     describePassage(target, box, row);
   }
-  function drawPassage(box, row) {
+  function drawPassage(box, row, edits) {
     if (row.image) {
       const fig = node("figure");
       const img = node("img");
@@ -475,16 +573,29 @@ function start(data, exportPdf, back, search) {
     const [l, selected, r] = row.quote;
     const cjk = /[\u3000-\u9fff\uff00-\uffef]/;
     const sep = (a, b) => (cjk.test(a.slice(-1) + b[0]) ? "" : " ");
+    function segment(text, index, tag) {
+      const ranges = edits?.[index];
+      if (!ranges?.length) return tag ? node(tag, text) : text;
+      const el = node(tag || "span");
+      let pos = 0;
+      for (const [start, end] of ranges) {
+        el.append(text.slice(pos, start), node("span", text.slice(start, end), "difference"));
+        pos = end;
+      }
+      el.append(text.slice(pos));
+      return el;
+    }
+    if (l) q.append("…", segment(l, 0), sep(l, selected));
     q.append(
-      l ? "…" + l + sep(l, selected) : "",
-      node(
-        "mark",
+      segment(
         row.gap
           ? t("[gap closed]", "〔原选区已消失〕")
           : selected || t("(no readable selection)", "（没有可读选区）"),
+        1,
+        "mark",
       ),
-      r ? sep(selected, r) + r + "…" : "",
     );
+    if (r) q.append(sep(selected, r), segment(r, 2), "…");
     box.append(q);
   }
   function describePassage(target, box, row) {
@@ -546,7 +657,27 @@ function start(data, exportPdf, back, search) {
       "negation-before": t("Negation before", "前文否定词"),
       "negation-after": t("Negation after", "后文否定词"),
     };
-    for (const [kind, old, revised] of option?.changes || []) {
+    for (const [kind, before, after] of option?.changes || []) {
+      let old = before,
+        revised = after;
+      if (kind.startsWith("numbers-") && old && revised) {
+        // Isolate replacements without implying that an insertion or removal
+        // left the passage with no numbers at all.
+        const a = old.split(" · "),
+          b = revised.split(" · ");
+        while (a.length && b.length && a[0] === b[0]) {
+          a.shift();
+          b.shift();
+        }
+        while (a.length && b.length && a.at(-1) === b.at(-1)) {
+          a.pop();
+          b.pop();
+        }
+        if (a.length && b.length) {
+          old = a.join(" · ");
+          revised = b.join(" · ");
+        }
+      }
       const line = node("p");
       line.append(
         node("strong", labels[kind]),
@@ -608,6 +739,7 @@ function start(data, exportPdf, back, search) {
         node(
           "span",
           status +
+            (nearby.has(row.id) ? t(" · edits", " · 有改字") : "") +
             (row.replies
               ? t(" · " + row.replies.length + " replies", " · " + row.replies.length + " 条回复")
               : ""),
@@ -669,8 +801,25 @@ function start(data, exportPdf, back, search) {
             "备选位置，请在选择前核对两边的文字。",
           );
     showChanges(visible);
-    excerpt("src", r);
-    excerpt("dst", visible || r.gap);
+    const edits = compareWording(r, visible);
+    const hint = $("editHint");
+    hint.hidden = !edits;
+    hint.textContent = edits
+      ? t(
+          "Underlined wording differs. Check the note against the revision. This does not change your selection.",
+          "下划线标出部分文字差异。请核对笔记是否仍适用，勾选状态未变。",
+        )
+      : "";
+    excerpt(
+      "src",
+      r,
+      edits?.map((pair) => pair[0]),
+    );
+    excerpt(
+      "dst",
+      visible || r.gap,
+      edits?.map((pair) => pair[1]),
+    );
     $("options").replaceChildren();
     if (!r.options.length && options.size) {
       const reset = node("button", t("Original finding", "原定位结果"));
@@ -710,7 +859,7 @@ function start(data, exportPdf, back, search) {
     $("skip").disabled = chosen === undefined && (!r.options.length || manual.has(r.id));
   }
   function filter() {
-    shown = data.items.filter((r) => $("filter").value === "all" || $("filter").value === r.status);
+    shown = data.items.filter((r) => inView(r, $("filter").value));
     navigate(0);
   }
   function update(include) {
@@ -832,7 +981,9 @@ function start(data, exportPdf, back, search) {
       choices: Object.fromEntries(choices),
       reviewed: [...manual],
       at: shown[current]?.id,
-      view: $("filter").value,
+      // Older reviewers can reopen a wording subset in the general Ready view.
+      view: $("filter").value === "nearby" ? "ready" : $("filter").value,
+      nearby: $("filter").value === "nearby" || undefined,
     };
     saveText("decisions.json", "application/json", JSON.stringify(snapshot, null, 2));
     changed = false;
@@ -874,8 +1025,9 @@ function start(data, exportPdf, back, search) {
       manual.clear();
       for (const [id, index] of loaded.restored) choices.set(id, index);
       for (const id of loaded.manual) manual.add(id);
-      $("filter").value = loaded.view;
-      shown = data.items.filter((r) => loaded.view === "all" || loaded.view === r.status);
+      const view = loaded.nearby && nearby.has(loaded.current) ? "nearby" : loaded.view;
+      $("filter").value = view;
+      shown = data.items.filter((r) => inView(r, view));
       changed = false;
       navigate(
         Math.max(

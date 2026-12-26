@@ -94,6 +94,27 @@ class Locator(unittest.TestCase):
 
 
 class PdfReview(unittest.TestCase):
+    def test_birdwalk_same_phrases_different_context(self):
+        for chinese in (False, True):
+            with self.subTest(chinese=chinese), TemporaryDirectory() as temp:
+                old, new = create_demo(temp, chinese=chinese, birdwalk=True)
+                with pdf.open(old) as a, pdf.open(new) as b:
+                    items, _ = analyze(a, b, False)
+                    self.assertEqual(
+                        [r["status"] for r in items],
+                        ["ready", "ready", "review", "ready"],
+                    )
+                    for r in items:
+                        self.assertEqual(r["quote"][1], r["options"][0]["quote"][1])
+                    self.assertIn(
+                        "周六" if chinese else "Saturday", items[0]["quote"][2]
+                    )
+                    self.assertIn(
+                        "周日" if chinese else "Sunday",
+                        items[0]["options"][0]["quote"][2],
+                    )
+                    self.assertEqual(items[2]["reason"], "Nearby number changed")
+
     def setUp(self):
         td = TemporaryDirectory()
         self.addCleanup(td.cleanup)

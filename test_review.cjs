@@ -69,7 +69,7 @@ function run({ studio = false, confirm = () => true, language = "en", search, mo
       documentElement: {},
       querySelectorAll: () => [],
       getElementById: (id) => fields[id],
-      createElement: () => new Element(),
+      createElement: (tag) => Object.assign(new Element(), { tag }),
       querySelector: () => fields.queue,
     },
     window: { dispatchEvent() {}, addEventListener() {}, removeEventListener() {} },
@@ -108,8 +108,8 @@ test("two page crops require one explicit decision and report two new marks", as
   assert.equal(ui.save.disabled, true);
   assert.equal(ui.dstpage.textContent, "Pages 7–8");
   assert.match(ui.dst.children[0].textContent, /page number “7”/);
-  assert.equal(ui.dst.children[2].children[1].textContent, "first half");
-  assert.equal(ui.dst.children[4].children[1].textContent, "second half");
+  assert.equal(ui.dst.children[2].children.find((el) => el.tag === "mark").textContent, "first half");
+  assert.equal(ui.dst.children[4].children.find((el) => el.tag === "mark").textContent, "second half");
   ui.choose.onclick();
   assert.match(ui.meter.textContent, /additional marks 1/);
   assert.match(ui.selection.textContent, /on pages 7–8/);
@@ -344,4 +344,119 @@ test("omissions include explicit skips and unresolved comments across filters", 
   assert.match(notes, /复核后不迁移/);
   for (const id of [2, 3, 5]) assert.ok(notes.includes("comment " + id));
   assert.doesNotMatch(notes, /comment [14]/);
+});
+
+const wordEngine = () => {
+  const context = {};
+  const body = script.slice(script.indexOf("function textEdits("), script.indexOf("function start("));
+  vm.runInNewContext(body, context);
+  return context.textEdits;
+};
+function wordingModel() {
+  const source = row("1", "ready", 2);
+  source.quote = ["凭票入场。", "周末活动", "，安排在周六下午。请提前到达。"];
+  source.options[0].quote = ["凭票入场。", "周末活动", "，安排在周日下午。请提前到达。"];
+  source.options[1].quote = source.quote;
+  const other = row("2", "ready", 1);
+  other.options[0].quote = other.quote;
+  return { ...data, items: [other, source] };
+}
+const differences = (el) =>
+  el.className === "difference" ? [el.textContent] : (el.children || []).flatMap(differences);
+
+test("unchanged numbers around a replacement do not obscure the new value", () => {
+  const item = row("1", "review", 1);
+  item.options[0].changes = [
+    ["numbers-after", "2026 · 2 · 04", "2026 · 3 · 04"],
+    ["numbers-before", "2 · 2", "2"],
+    ["selection", "Zone · 04", "Hall · 04"],
+  ];
+  const { ui } = run({ model: { ...data, items: [item] } });
+  const changed = ui.changes.children.map((el) =>
+    el.children.filter((c) => ["del", "ins"].includes(c.tag)).map((c) => c.textContent),
+  );
+  assert.deepEqual(changed, [
+    ["2", "3"],
+    ["2 · 2", "2"],
+    ["Zone · 04", "Hall · 04"],
+  ]);
+});
+
+test("the optional edits filter keeps the defaults and saves a backwards-compatible view", async () => {
+  const model = wordingModel();
+  const { ui, downloads } = run({ model, language: "zh" });
+  assert.equal(ui.editHint.hidden, true);
+  ui.filter.value = "nearby";
+  ui.filter.onchange();
+  assert.equal(ui.queue.children.length, 1);
+  assert.equal(ui.headline.textContent, "周末活动");
+  assert.deepEqual(differences(ui.src), ["六"]);
+  assert.deepEqual(differences(ui.dst), ["日"]);
+  assert.match(ui.editHint.textContent, /下划线/);
+  assert.equal(ui.editHint.hidden, false);
+  assert.match(ui.meter.textContent, /2 \/ 2/);
+  ui.options.children[1].onclick();
+  assert.equal(ui.editHint.hidden, true);
+  assert.deepEqual(differences(ui.src), []);
+  ui.options.children[0].onclick();
+  ui.skip.onclick();
+  await ui.save.onclick();
+  const saved = await downloads[0].blob.text();
+  assert.deepEqual(JSON.parse(saved), {
+    plan: "pair",
+    choices: { 2: 0 },
+    reviewed: ["1"],
+    at: "1",
+    view: "ready",
+    nearby: true,
+  });
+  const reopened = run({ model, studio: true });
+  await reopened.load(saved);
+  assert.equal(reopened.ui.filter.value, "nearby");
+  assert.equal(reopened.ui.counter.textContent, "1 / 1");
+  assert.equal(reopened.ui.selection.textContent, "Excluded from export");
+  await reopened.ui.save.onclick();
+  assert.deepEqual(reopened.submissions, [{ plan: "pair", choices: { 2: 0 } }]);
+});
+
+test("highlight long changed passages, including grouped numbers, as text only", () => {
+  const item = row("1", "review", 1);
+  const head = "Total sentences in the collection ".repeat(5);
+  item.quote = ["", head + "7,451 from <old> batches.", ""];
+  item.options[0].quote = ["", head + "7,961 from <new> batches.", ""];
+  const { ui } = run({ model: { ...data, items: [item] } });
+  assert.deepEqual(differences(ui.src), ["7,451", "old"]);
+  assert.deepEqual(differences(ui.dst), ["7,961", "new"]);
+  assert.equal(ui.choose.disabled, false);
+});
+
+test("diff boundaries face the selection and are capped. Unmatched edges are inconclusive", () => {
+  const edits = wordEngine();
+  const changes = (a, b, side) =>
+    Array.from(edits(a, b, side), (ranges, index) =>
+      Array.from(ranges, ([l, r]) => (index ? b : a).slice(l, r)),
+    );
+  assert.deepEqual(changes("pdf A", "Some text pdf A", 0), [[], []]);
+  assert.deepEqual(changes("new book ending", "new book shortened", 2), [[], []]);
+  assert.deepEqual(changes("old text the cat and dog", "the bird and turtle", 0), [
+    ["cat", "dog"],
+    ["bird", "turtle"],
+  ]);
+  assert.deepEqual(changes("offer valid today", "offer only valid today", 2), [[], ["only"]]);
+  assert.deepEqual(
+    changes(
+      "a longer passage from a distant corner. blue sky.",
+      "a longer passage from a distant corner. red sky.",
+      2,
+    ),
+    [[], []],
+  );
+  assert.deepEqual(changes("ĳ ﬁeld e\u0301 蓝🍂颜色", "ĳ field é 绿🍂颜色", 1), [["蓝"], ["绿"]]);
+  assert.deepEqual(changes("😀".repeat(4097), "a", 1), [[], []]);
+  assert.deepEqual(changes("字".repeat(600), "词".repeat(600), 1), [[], []]);
+  assert.deepEqual(changes("proof for result", "", 2), [[], []]);
+  assert.deepEqual(changes("2副。请归还", "3副。请归还", 0), [[], []]);
+  assert.deepEqual(changes("now! Use east gate.", "now! Use north gate.", 2), [[], []]);
+  assert.deepEqual(changes("有12.5小时。", "有12.6小时。", 2), [["12.5"], ["12.6"]]);
+  assert.deepEqual(changes("周六。新通知", "周日。旧通知", 2), [["六"], ["日"]]);
 });

@@ -48,6 +48,18 @@ python studio.py
 
 The **Chinese library guide** sample has six notes. Two reservations move with their sections. The loan extension changes from seven to fourteen days. A photo rule gains a negation. One desk becomes a self-service terminal. A paper receipt requirement disappears from one section but still appears in another. The review shows the point where the surrounding phrases meet, keeping the deleted note out of the export. You can also generate this sample with `python margindrift.py demo --zh library-sample`.
 
+### Same highlight, different instructions
+
+A comment says to meet on Saturday. The highlighted words “guided walk” survive, but the next line now says Sunday. A location match alone cannot tell you if that comment is still useful.
+
+Run `margindrift demo --birdwalk walk` and open `walk/review.html`. Check the day and the meeting gate. Both locations are preselected even though the old notes are stale. The binocular limit also changed, but a two-person group's plan still works. Try excluding the first two notes and confirming the third. Two notes should remain selected.
+
+The review underlines some differences in and near the selection. Check **Ready with edits** in the filter to inspect preselected notes with such changes at their first proposed location. This subset stays the same as you edit choices. It appears only when there are matches. Leave out a stale note or keep it if it still applies. Filtering never changes the PDF export.
+
+This is a short text comparison. It can flag line wrapping and new citation numbers. It skips split locations, long comparisons and unmatched snippet edges, and can miss important edits. Check the passages before saving even if you see no underlines.
+
+### Local processing
+
 Use `python studio.py --no-browser` to print the private URL without opening a tab. Keep the URL private and stop the server with Ctrl+C when done. No account or cloud service is required. Use trusted PDFs on a single-user computer.
 
 Both PDFs go to the Python process on **127.0.0.1** for each comparison, manual search, manual location restore and export. The studio uses in-memory workers and never takes file paths from the browser. Its random access key lives in the current tab's session storage. A new session creates a new key. Reloading discards the active review. Downloads are saved by your browser.

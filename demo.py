@@ -269,17 +269,164 @@ def page_break_sheet(revised, chinese):
         return doc.tobytes(deflate=True, no_new_id=True)
 
 
-def create_demo(folder, chinese=False, discussion=False, page_break=False):
+TEAL = (0.04, 0.33, 0.32)
+INK = (0.10, 0.19, 0.21)
+GREY = (0.32, 0.42, 0.44)
+LEMON = (0.99, 0.87, 0.47)
+PALE = (0.86, 0.93, 0.89)
+
+WALK_ZH = [
+    (
+        "集合",
+        "观鸟活动",
+        "本月的观鸟活动定在周六上午，遇到大雨顺延一周。",
+        "周六",
+        "周日",
+        "周六带上望远镜。",
+    ),
+    (
+        "路线",
+        "水鸟调查",
+        "参加水鸟调查的同伴，请在东门集合再沿河道前往观察点。",
+        "东门",
+        "北门",
+        "从东门地铁站出来就到集合点。",
+    ),
+    (
+        "器材",
+        "借用登记",
+        "请提前办理借用登记，每组最多可以领取2副望远镜。",
+        "2副",
+        "3副",
+        "我们两个人可以各借一副。",
+    ),
+    (
+        "记录",
+        "观察卡",
+        "本次活动结束前，请把观察卡交回服务台，保留现场照片。",
+        "",
+        "",
+        "现场交纸质卡片。",
+    ),
+]
+WALK_EN = [
+    (
+        "Arrival",
+        "guided walk",
+        "The guided walk starts on Saturday at the main visitor centre.",
+        "Saturday",
+        "Sunday",
+        "Bring binoculars on Saturday.",
+    ),
+    (
+        "Route",
+        "shorebird count",
+        "For the shorebird count, meet by the east gate beside the river path.",
+        "east",
+        "north",
+        "Take the exit for the east gate.",
+    ),
+    (
+        "Gear",
+        "equipment desk",
+        "At the equipment desk, groups may take 2 pairs of binoculars.",
+        "2 pairs",
+        "3 pairs",
+        "Both of us can borrow a pair.",
+    ),
+    (
+        "Notes",
+        "record cards",
+        "Leave your record cards at reception. Keep photos for the group.",
+        "",
+        "",
+        "Return paper cards on site.",
+    ),
+]
+
+
+def birdwalk_sheet(new, zh):
+    """Illustrate why a location match cannot guarantee a current comment."""
+    rows = WALK_ZH if zh else WALK_EN
+    with pdf.open() as doc:
+        p = doc.new_page(width=548, height=730)
+
+        def label(x, y, value, size=13, color=INK, bold=False):
+            latin = value.isascii()
+            font = ("hebo" if bold else "helv") if latin else "china-s"
+            p.insert_text((x, y), value, fontname=font, fontsize=size, color=color)
+
+        p.draw_rect(pdf.Rect(0, 0, 548, 132), fill=TEAL, color=None)
+        p.draw_circle((486, 75), 28, color=None, fill=LEMON)
+        for x, y, w in [(442, 64, 16), (465, 83, 11), (498, 47, 7)]:
+            for sign in [1, -1]:
+                p.draw_bezier(
+                    (x, y),
+                    (x + sign * 2, y - w * 0.4),
+                    (x + sign * w * 0.72, y - w * 0.6),
+                    (x + sign * w, y - w * 0.5),
+                    color=(1, 1, 1),
+                    width=1.8,
+                )
+        label(34, 36, "RIVERBEND     /     FIELD NOTES     +     04", 10, LEMON, True)
+        label(
+            32,
+            81,
+            "河湾观鸟活动手册" if zh else "Birding at Riverbend",
+            28,
+            (1, 1, 1),
+            True,
+        )
+        label(
+            34,
+            111,
+            (("修订版" if new else "原版") + "    /    志愿者须知")
+            if zh
+            else ("Revision" if new else "Original") + "    /    Volunteer guide",
+            12,
+            (0.9, 1, 0.97),
+        )
+        for i, (section, quote, sentence, old, after, note) in enumerate(rows):
+            y = 172 + i * 123
+            p.draw_circle((46, y - 3), 13, fill=PALE, color=None)
+            label(40, y, "0" + str(i + 1), 10, TEAL, True)
+            label(73, y + 3, section, 16, TEAL, True)
+            text = sentence.replace(old, after) if new and old else sentence
+            label(34, y + 43, text, 15 if zh else 14)
+            p.draw_line(
+                (33, y + 83), (515, y + 83), color=(0.79, 0.84, 0.82), width=0.7
+            )
+            if not new:
+                locs = [q for q in p.search_for(quote, quads=True) if q.rect.y0 > y + 8]
+                (box,) = locs
+                annot = p.add_highlight_annot([box])
+                annot.set_info(content=note, title="备忘" if zh else "Note")
+                annot.update()
+        label(
+            34,
+            684,
+            "虚构示例  ·  仅供练习" if zh else "Fictional passage for offline practice",
+            11,
+            GREY,
+        )
+        label(469, 684, "01  /  01", 11, TEAL, True)
+        return doc.tobytes(no_new_id=True, deflate=True)
+
+
+def create_demo(
+    folder, chinese=False, discussion=False, page_break=False, birdwalk=False
+):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
     suffix = "-zh" if chinese else ""
     old, new = folder / f"notes{suffix}.pdf", folder / f"revision{suffix}.pdf"
     if any(p.exists() for p in (old, new, folder / "review.html")):
         raise FileExistsError("Use a new demo directory.")
-    if page_break:
+    if page_break or birdwalk:
+        generate = birdwalk_sheet if birdwalk else page_break_sheet
         for target, revised in [(old, False), (new, True)]:
             with target.open("xb") as out:
-                out.write(page_break_sheet(revised, chinese))
+                out.write(generate(revised, chinese))
         return old, new
     if chinese:
         for target, revised in [(old, False), (new, True)]:
