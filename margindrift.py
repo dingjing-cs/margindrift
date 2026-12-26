@@ -15,8 +15,16 @@ import pymupdf as pdf
 
 from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
 from pdfmarks import SUPPORTED, TextMap, copy_mark
+from replies import (
+    NotePositions,
+    collect_reply,
+    copy_replies,
+    descendants,
+    index_page,
+    join_threads,
+)
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -174,7 +182,7 @@ def edit_candidates(old, new, a, b, bounds, others):
 
 
 def existing_marks(new_doc, new):
-    existing = set()
+    existing = defaultdict(list)
     for page in new_doc:
         for ann in page.annots():
             if ann.type[1] not in SUPPORTED:
@@ -183,7 +191,7 @@ def existing_marks(new_doc, new):
                 a, b = new.locate(page.number, ann.vertices)
             except ValueError:
                 continue
-            existing.add((a, b, ann.type[1], ann.info.get("content", "")))
+            existing[a, b, ann.type[1], ann.info.get("content", "")].append(ann.xref)
     return existing
 
 
@@ -193,6 +201,8 @@ def analyze(old_doc, new_doc, images=True):
         raise ValueError("The destination has no selectable text. Run OCR first.")
     items = []
     claims = defaultdict(list)
+    links = defaultdict(lambda: defaultdict(list))
+    matched = {}
     existing = existing_marks(new_doc, new)
     for page in old_doc:
         for ann in page.annots():
@@ -203,12 +213,16 @@ def analyze(old_doc, new_doc, images=True):
                 "xref": ann.xref,
                 "kind": kind,
                 "comment": ann.info.get("content", ""),
+                "author": ann.info.get("title", ""),
                 "quote": ["", "", ""],
                 "options": [],
                 "status": "unresolved",
                 "reason": "Unsupported annotation type",
             }
             items.append(row)
+            if ann.irt_xref:
+                row["reason"] = collect_reply(ann, old_doc, links[row["page"]])
+                continue
             if kind not in SUPPORTED:
                 continue
             try:
@@ -254,10 +268,12 @@ def analyze(old_doc, new_doc, images=True):
                     if index == 0:
                         row["reason"] = str(err)
                     continue
-                if (c.start, c.end, kind, row["comment"]) in existing:
+                already = existing.get((c.start, c.end, kind, row["comment"]))
+                if already:
                     if index == 0:
                         row["reason"] = "Matching annotation already present"
                         row["status"] = "existing"
+                        matched[ann.xref] = (p, already)
                         break
                     continue
                 item = {
@@ -293,6 +309,8 @@ def analyze(old_doc, new_doc, images=True):
         if len({tuple(r["span"]) for r in rows}) > 1:
             for r in rows:
                 r.update(status="review", reason="Several selections converge here")
+    if links:
+        items = join_threads(items, links, new_doc, matched)
     return items, new
 
 
@@ -434,6 +452,8 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
     if not choices:
         raise ValueError("No approved moves. Review the report and save decisions.")
     added = []
+    positions = {}
+    threads = []
     for row in items:
         if row["id"] not in choices:
             continue
@@ -445,6 +465,11 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
         target_page = new_doc[p]
         result = copy_mark(target_page, source, rects)
         added.append((p, result.xref, row["kind"], dest["span"]))
+        if row.get("replies"):
+            if p not in positions:
+                positions[p] = NotePositions(target_page)
+            copy_replies(target_page, result, row["replies"], positions[p])
+            threads.append((p, result.xref, row["replies"]))
     content = new_doc.tobytes(deflate=True)
     with pdf.open(stream=content, filetype="pdf") as check:
         for page_idx, xref, kind, span in added:
@@ -454,6 +479,12 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
                 raise ValueError(
                     "Output geometry could not be verified. No file written."
                 )
+        by_page = {}
+        for page_idx, xref, replies in threads:
+            if page_idx not in by_page:
+                by_page[page_idx] = index_page(check[page_idx])
+            if descendants(by_page[page_idx], xref)[0] != replies:
+                raise ValueError("Could not verify the reply thread. No file written.")
     return content
 
 
@@ -480,6 +511,11 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
             choices = checked_choices(decisions, key, items, mapping, new_doc)
             content = render_pdf(old_doc, new_doc, items, mapping, choices)
             counts["written"] = len(choices)
+            replies = sum(
+                len(row.get("replies", [])) for row in items if row["id"] in choices
+            )
+            if replies:
+                counts["replies"] = replies
         if file_key(old_path) != old_hash or file_key(new_path) != new_hash:
             raise ValueError("An input changed during the run. Retry.")
         exclusive(out, content)
@@ -512,12 +548,19 @@ def main():
     sp = sub.add_parser("demo", help="Generate sample inputs and an offline review")
     sp.add_argument("folder", type=Path)
     sp.add_argument("--zh", action="store_true", help="Use the Chinese library guide")
+    sp.add_argument(
+        "--discussion",
+        action="store_true",
+        help="Include three linked replies in the sample",
+    )
     args = parser.parse_args()
     try:
         if args.action == "demo":
             from demo import create_demo
 
-            old, new = create_demo(args.folder, chinese=args.zh)
+            old, new = create_demo(
+                args.folder, chinese=args.zh, discussion=args.discussion
+            )
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)
         else:

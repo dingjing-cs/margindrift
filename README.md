@@ -85,15 +85,29 @@ The last command creates a fresh pair and review. Use that review for that pair.
 
 Zotero stores its own marks in its database. First [export a copy with embedded annotations](https://www.zotero.org/support/kb/annotations_in_database), then use that PDF as the old input. Keep the original library attachment until you have verified the new copy. MarginDrift does not edit a Zotero database, synchronize tags or transfer notebook links.
 
+## Preserve a discussion
+
+A highlighted question can have its own replies. Open the discussion above the excerpts to see who replied to whom. You can collapse it to compare passages. Selecting the parent copies the displayed replies, including their author names. These threads always start unchecked. The header counts selected notes and replies separately.
+
+```sh
+python margindrift.py demo --discussion discussion-sample
+```
+
+Open the generated `review.html` or load its two PDFs in the studio. The first highlight moves to page 3. Two people replied to the note, and a third replied to the first reply. Leave the note out to see the discussion in the omitted-notes download.
+
+[replies.py](replies.py) follows [PDF reply references](https://pymupdf.readthedocs.io/en/latest/classes/annot.html#Annot.set_irt_xref) on the same page. It recreates ordinary visible text replies with plain text, author, subject, dates and parent links. Before export, the program reopens the output and checks the links and fields. Readers that draw replies as separate notes may display icons at the page edges. Crowded pages can have overlapping icons. The exact comment panel presentation depends on the reader.
+
+Group relationships, review states, hidden replies, rich formatting and detached replies are outside this feature. If the same parent is already in the revision, the tool does not merge different discussions. Unmatched replies stay in the queue. Keep both originals and the review files private, including the omitted-notes list.
+
 ## What gets copied
 
 - **Ready** requires exact normalized text, sufficiently strong context on both sides, and a clear lead over competing occurrences. Matching backwards must also identify the original passage. Ready items are preselected. The percentages measure text similarity.
 - **Check** includes competing matches, changed wording and some changes to nearby quantities or negation. A changed selection may be proposed when both flanks survive. For short edits the review shows the old and new text, numbers or negation side by side. Check whether the old note still makes sense.
 - When a unique pair of nearby phrases identifies a rewrite, the review can show replacement text even when the original words also occur elsewhere. If the two phrases now meet, the old selection may have moved or disappeared. This is evidence about one location. Look elsewhere in the document if you suspect a move.
-- **Unresolved** covers unsupported annotations, no viable match and unsupported geometry. **Already present** covers an existing mark with the same location, type and comment. Both are excluded.
+- **Unresolved** covers unsupported annotations, no viable match and unsupported geometry. These items stay out of the export unless you find and confirm a valid destination. **Already present** covers an existing mark with the same location, type and comment. It is never added again.
 - The output preserves highlights, underlines, strikeouts and squiggly underlines with basic color, opacity, author, subject and comment metadata. Existing markings in the revision are retained. Before writing, the program reopens the result in memory and checks the text span covered by each added mark.
 
-This is a text-based tool for horizontal, selectable PDF text. It cannot reconstruct missing text from scans, transfer drawings or sticky notes, preserve reply threads, or infer the intended meaning of a rewritten passage. Non-contiguous selections and destinations crossing a page break require manual work. Unusual reading order, extraction errors, line-end hyphens and repeated tables can cause missed or incorrect matches. Signed or password-protected files should be exported as ordinary working copies first.
+This is a text-based tool for horizontal, selectable PDF text. It cannot reconstruct missing text from scans, transfer drawings or standalone sticky notes, or infer the intended meaning of a rewritten passage. Non-contiguous selections and destinations crossing a page break require manual work. Unusual reading order, extraction errors, line-end hyphens and repeated tables can cause missed or incorrect matches. Signed or password-protected files should be exported as ordinary working copies first.
 
 ## Why compare context?
 

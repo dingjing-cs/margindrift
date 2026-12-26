@@ -50,6 +50,14 @@ h1{font-size:clamp(24px,2.1vw,33px);line-height:1.25;margin:7px 0 14px;letter-sp
 h2{font-size:17px;letter-spacing:-.25px;margin:0}
 p{margin:0}
 .note{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px 14px;border-left:4px solid var(--mark);background:#fff9dc;margin-bottom:24px}
+#thread{margin:-8px 0 18px;color:var(--ink)}
+#thread>summary{cursor:pointer;color:var(--amber);font-weight:600;font-size:14px;margin:10px 0}
+#thread>summary:hover{text-decoration:underline;text-underline-offset:3px}
+#thread>div{padding:8px 12px;border-left:2px solid var(--line);overflow-wrap:anywhere}
+#thread>div+div{margin-top:6px}
+#thread>div.nested{margin-left:22px}
+#thread b{font-size:13px;color:var(--pine)}
+#thread p{white-space:pre-wrap}
 .compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:24px}
 .compare>section{min-width:0}
 figure{margin:12px 0 6px;position:relative;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:white}
@@ -148,6 +156,7 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
       </div>
       <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
       <p id="comment" class="note" hidden></p>
+      <details id="thread" open hidden></details>
       <p class="reason" id="reason"></p>
       <div id="changes"></div>
       <div class="compare">
@@ -226,6 +235,14 @@ const translation = {
   "Several selections converge here": "多处批注指向同一个位置",
   "Unsupported annotation type": "暂不支持这种批注",
   "Matching annotation already present": "修订版已包含同一条批注",
+  "Review the replies before moving this note": "迁移前请先核对这条批注下的回复",
+  "Grouped or unsupported annotation relationship": "组合批注或其他不支持的批注关联",
+  "Review state is not a text reply": "审阅状态，不能当作文字回复迁移",
+  "Unsupported reply format or visibility": "回复格式或可见性不受支持",
+  "Reply has no plain text": "回复没有可读取的纯文字",
+  "Reply has no supported parent on this page": "本页未找到可迁移的上级批注",
+  "Parent already present. Replies not merged": "主批注已存在，未合并这些回复",
+  Text: "便签",
 };
 const describe = (text) => (chinese && Object.hasOwn(translation, text) ? translation[text] : text);
 function localize() {
@@ -331,6 +348,20 @@ function start(data, exportPdf, back, search) {
   let labels;
   const choices = new Map(data.items.filter((r) => r.status === "ready").map((r) => [r.id, 0]));
   const manual = new Set();
+  const selectedReplies = () =>
+    data.items.reduce((n, r) => n + (choices.has(r.id) ? r.replies?.length || 0 : 0), 0);
+  const replyLabel = (reply, i) => {
+    const author = reply.title || t("Unknown author", "未署名");
+    return (
+      "#" +
+      (i + 1) +
+      " · " +
+      author +
+      (reply.parent
+        ? t(" replied to #", " 回复 #") + reply.parent
+        : t(" replied to the note", " 回复主批注"))
+    );
+  };
   const placed = new Map();
   let inspected = null;
   const pending = (row) => row.status === "review" && !manual.has(row.id);
@@ -487,6 +518,7 @@ function start(data, exportPdf, back, search) {
   }
   function navigate(i) {
     inspected = null;
+    $("thread").open = true;
     $("finder").open = false;
     $("query").value = $("findPage").value = $("findStatus").textContent = "";
     $("hits").replaceChildren();
@@ -509,6 +541,8 @@ function start(data, exportPdf, back, search) {
       choices.size + " of " + data.items.length + " selected",
       "已选 " + choices.size + " / " + data.items.length + " 条",
     );
+    const replies = selectedReplies();
+    if (replies) $("meter").textContent += t(" + " + replies + " replies", " + " + replies + " 条回复");
     $("save").disabled = !!exportPdf && !choices.size;
     const count = data.items.filter(pending).length;
     $("unchecked").hidden = !count;
@@ -524,7 +558,14 @@ function start(data, exportPdf, back, search) {
       btn.setAttribute("aria-current", String(i === current));
       btn.append(
         node("span", t("p. " + row.page, pageName(row.page)), "page"),
-        node("span", status, "badge " + row.status),
+        node(
+          "span",
+          status +
+            (row.replies
+              ? t(" · " + row.replies.length + " replies", " · " + row.replies.length + " 条回复")
+              : ""),
+          "badge " + row.status,
+        ),
         node("strong", row.quote[1] || describe(row.kind)),
         node("span", row.comment || describe(row.reason), "summary"),
       );
@@ -544,7 +585,26 @@ function start(data, exportPdf, back, search) {
     $("state").textContent = labels[r.status] + " · " + describe(r.kind);
     $("state").className = "badge " + r.status;
     $("comment").hidden = !r.comment;
-    $("comment").textContent = r.comment;
+    $("comment").textContent = (r.author ? r.author + " · " : "") + r.comment;
+    $("thread").hidden = !r.replies?.length;
+    $("thread").replaceChildren();
+    if (r.replies?.length) {
+      const message =
+        r.status === "existing"
+          ? t("This discussion is already present.", "修订版已包含这组讨论。")
+          : t(
+              "Selecting this note will also copy the following replies and author names.",
+              "采用这条批注也会一并复制下列回复及署名。",
+            );
+      $("thread").append(
+        node("summary", t(r.replies.length + " replies · ", r.replies.length + " 条回复 · ") + message),
+      );
+      r.replies.forEach((reply, i) => {
+        const line = node("div", undefined, reply.parent ? "nested" : "");
+        line.append(node("b", replyLabel(reply, i)), node("p", reply.content));
+        $("thread").append(line);
+      });
+    }
     const chosen = choices.get(r.id);
     const options = new Map(r.options.map((o, i) => [i, o]));
     if (placed.has(r.id)) options.set(placed.get(r.id).manual, placed.get(r.id));
@@ -802,7 +862,8 @@ function start(data, exportPdf, back, search) {
       );
       const [before, selected, after] = row.quote;
       if (selected) lines.push(before + " [" + selected + "] " + after);
-      if (row.comment) lines.push(row.comment);
+      if (row.comment) lines.push((row.author ? row.author + " · " : "") + row.comment);
+      (row.replies || []).forEach((reply, i) => lines.push(replyLabel(reply, i), reply.content));
     }
     saveText("omitted-notes.txt", "text/plain;charset=utf-8", lines.join("\n") + "\n");
     $("progressStatus").textContent = t(
@@ -842,6 +903,12 @@ function start(data, exportPdf, back, search) {
           "Downloading a new PDF with " + choices.size + " added annotations.",
           "已请求下载新 PDF，新增 " + choices.size + " 条批注。",
         );
+        const extra = selectedReplies();
+        if (extra)
+          $("feedback").textContent += t(
+            " Also copied " + extra + " replies.",
+            "另复制 " + extra + " 条回复。",
+          );
       } catch (error) {
         $("feedback").textContent = error.message;
       } finally {

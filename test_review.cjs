@@ -37,7 +37,7 @@ const data = {
   ],
 };
 
-function run({ studio = false, confirm = () => true, language = "en", search } = {}) {
+function run({ studio = false, confirm = () => true, language = "en", search, model = data } = {}) {
   const fields = {},
     downloads = [];
   class Element {
@@ -83,7 +83,7 @@ function run({ studio = false, confirm = () => true, language = "en", search } =
   };
   vm.runInNewContext(script, env);
   const submissions = [];
-  env.start(data, studio ? async (body) => submissions.push(JSON.parse(body)) : null, null, search);
+  env.start(model, studio ? async (body) => submissions.push(JSON.parse(body)) : null, null, search);
   async function load(content) {
     fields.pick.files = [
       typeof content === "string" ? { size: content.length, text: async () => content } : content,
@@ -123,6 +123,33 @@ test("legacy decisions infer changes to the defaults", () => {
   const { manual, view } = parse(JSON.stringify({ plan: "pair", choices: { 2: 1 } }));
   assert.deepEqual([...manual], ["1", "2"]);
   assert.equal(view, "all");
+});
+
+test("replies are visible before consent and remain in the omitted-notes list until selected", async () => {
+  const model = structuredClone(data);
+  const replies = [
+    { parent: 0, title: "Lee", content: "First suggestion" },
+    { parent: 1, title: "Sam", content: "<tag>Changed my mind</tag>" },
+  ];
+  Object.assign(model.items[1], { author: "Field team", replies });
+  const { ui, downloads, submissions } = run({ studio: true, model });
+  ui.unchecked.onclick();
+  assert.equal(ui.thread.hidden, false);
+  assert.match(ui.comment.textContent, /Field team/);
+  assert.match(ui.thread.children[2].children[0].textContent, /Sam replied to #1/);
+  assert.equal(ui.thread.children[2].children[1].textContent, replies[1].content);
+  ui.omitted.onclick();
+  assert.match(await downloads[0].blob.text(), /First suggestion/);
+  assert.equal(ui.meter.textContent, "1 of 5 selected");
+  ui.choose.onclick();
+  assert.match(ui.meter.textContent, /2 replies/);
+  ui.omitted.onclick();
+  assert.doesNotMatch(await downloads[1].blob.text(), /First suggestion/);
+  await ui.save.onclick();
+  assert.match(ui.feedback.textContent, /copied 2 replies/);
+  assert.deepEqual(submissions[0].choices, { 1: 0, 2: 0 });
+  ui.next.onclick();
+  assert.equal(ui.thread.hidden, true);
 });
 
 const hit = {

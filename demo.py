@@ -72,7 +72,30 @@ def sheet(revised):
     return buf.getvalue()
 
 
-def library_guide(revised):
+def discussion_example(page, parent, chinese=False):
+    notes = (
+        [
+            ("小林", "我只收到了确认邮件。"),
+            ("小周", "邮件末尾有取书码，可以出示给馆员。"),
+            ("小许", "特藏阅览的要求不同，记得分开看。"),
+        ]
+        if chinese
+        else [
+            ("Alex", "We have one dry case left."),
+            ("Sam", "Please reserve it for the north crew."),
+            ("Robin", "The inlet station will bring its own."),
+        ]
+    )
+    refs = [parent.xref]
+    for i, (author, text) in enumerate(notes):
+        note = page.add_text_annot((8, 90 + 24 * i), text)
+        note.set_info(title=author)
+        note.set_irt_xref(refs[1 if i == 1 else 0])
+        note.update()
+        refs.append(note.xref)
+
+
+def library_guide(revised, discussion=False):
     """An original Chinese example with a deletion, a policy change and two page moves."""
     reading = [
         (
@@ -181,6 +204,8 @@ def library_guide(revised):
                     mark = page.add_highlight_annot(quads)
                     mark.set_info(title="读者", content=comment)
                     mark.update()
+                    if discussion and page.number == 0 and index == 0:
+                        discussion_example(page, mark, chinese=True)
             page.draw_line((42, 590), (468, 590), color=pine, width=0.7)
             line(
                 618,
@@ -193,7 +218,7 @@ def library_guide(revised):
         return doc.tobytes(deflate=True, no_new_id=True)
 
 
-def create_demo(folder, chinese=False):
+def create_demo(folder, chinese=False, discussion=False):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
     suffix = "-zh" if chinese else ""
@@ -203,7 +228,7 @@ def create_demo(folder, chinese=False):
     if chinese:
         for target, revised in [(old, False), (new, True)]:
             with target.open("xb") as out:
-                out.write(library_guide(revised))
+                out.write(library_guide(revised, discussion))
         return old, new
     with pdf.open(stream=sheet(False), filetype="pdf") as doc:
         for p, quote, kind, note in [
@@ -240,6 +265,8 @@ def create_demo(folder, chinese=False):
             ann = getattr(page, f"add_{kind}_annot")(boxes)
             ann.set_info(title="Field team", content=note)
             ann.update()
+            if discussion and p == 0 and quote == "spare sensor":
+                discussion_example(page, ann)
         with old.open("xb") as out:
             out.write(doc.tobytes())
     with new.open("xb") as out:

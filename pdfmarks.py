@@ -230,6 +230,8 @@ def copy_mark(page, source, rectangles):
         content=info.get("content", ""),
         title=info.get("title", ""),
         subject=info.get("subject", ""),
+        creationDate=info.get("creationDate", ""),
+        modDate=info.get("modDate", ""),
     )
     color = source.colors.get("stroke")
     if color:
