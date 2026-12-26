@@ -9,6 +9,7 @@ const page = readFileSync(join(__dirname, "review.html"), "utf8");
 const script = page.split("<script>")[1].split("</script>")[0];
 const row = (id, status, n = 0) => ({
   id,
+  span: [0, 5],
   page: 1,
   kind: "Highlight",
   reason: "Example",
@@ -36,7 +37,7 @@ const data = {
   ],
 };
 
-function run({ studio = false, confirm = () => true, language = "en" } = {}) {
+function run({ studio = false, confirm = () => true, language = "en", search } = {}) {
   const fields = {},
     downloads = [];
   class Element {
@@ -48,6 +49,9 @@ function run({ studio = false, confirm = () => true, language = "en" } = {}) {
       this.children = els;
     }
     setAttribute() {}
+    checkValidity() {
+      return true;
+    }
     getBoundingClientRect() {
       return { top: 0, bottom: 1, left: 0, right: 1 };
     }
@@ -79,7 +83,7 @@ function run({ studio = false, confirm = () => true, language = "en" } = {}) {
   };
   vm.runInNewContext(script, env);
   const submissions = [];
-  env.start(data, studio ? async (body) => submissions.push(JSON.parse(body)) : null);
+  env.start(data, studio ? async (body) => submissions.push(JSON.parse(body)) : null, null, search);
   async function load(content) {
     fields.pick.files = [
       typeof content === "string" ? { size: content.length, text: async () => content } : content,
@@ -119,6 +123,94 @@ test("legacy decisions infer changes to the defaults", () => {
   const { manual, view } = parse(JSON.stringify({ plan: "pair", choices: { 2: 1 } }));
   assert.deepEqual([...manual], ["1", "2"]);
   assert.equal(view, "all");
+});
+
+const hit = {
+  manual: "11.16." + "b".repeat(24),
+  quote: ["surrounding ", "words", " change"],
+  page: 7,
+};
+const search = async (route, body) => {
+  if (route === "/find") {
+    assert.equal(body.query, "words");
+    return { hits: [hit], more: false, skipped: 0 };
+  }
+  assert.equal(route, "/restore");
+  const [id] = Object.keys(body.choices);
+  return { [id]: hit };
+};
+
+test("a manual search previews first, then writes the same location after a restart", async () => {
+  const { ui, submissions, downloads } = run({ studio: true, search });
+  ui.queue.children[2].onclick();
+  assert.equal(ui.finder.hidden, false);
+  assert.equal(ui.choose.disabled, true);
+  ui.query.value = "words";
+  await ui.find.onclick();
+  assert.equal(ui.hits.children.length, 1);
+  ui.hits.children[0].onclick();
+  assert.equal(ui.choose.disabled, false);
+  assert.match(ui.reason.textContent, /found this passage/);
+  ui.options.children[0].onclick();
+  assert.equal(ui.choose.disabled, true);
+  ui.options.children[1].onclick();
+  assert.equal(ui.choose.disabled, false);
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: 0 });
+  ui.choose.onclick();
+  assert.match(ui.selection.textContent, /Manual selection.*Page 7/);
+  ui.next.onclick();
+  assert.equal(ui.finder.hidden, true);
+  ui.prev.onclick();
+  assert.equal(ui.dstpage.textContent, "Page 7");
+  ui.checkpoint.onclick();
+  const raw = await downloads[0].blob.text();
+  assert.equal(JSON.parse(raw).choices["3"], hit.manual);
+  assert.equal(raw.includes("words"), false);
+  const portable = run();
+  await portable.load(raw);
+  assert.match(portable.ui.progressStatus.textContent, /local studio/);
+  const restored = run({ studio: true, search });
+  await restored.load(raw);
+  assert.equal(restored.ui.dstpage.textContent, "Page 7");
+  await restored.ui.save.onclick();
+  assert.equal(restored.submissions[0].choices["3"], hit.manual);
+  restored.ui.skip.onclick();
+  assert.equal(restored.ui.meter.textContent, "1 of 5 selected");
+  restored.ui.checkpoint.onclick();
+  await restored.load(await restored.downloads[0].blob.text());
+  assert.match(restored.ui.progressStatus.textContent, /restored/);
+  assert.equal(restored.ui.choose.disabled, true);
+});
+
+test("a manual location can replace an automatic pick and be replaced in turn", async () => {
+  const { ui, submissions } = run({ studio: true, search });
+  ui.query.value = "words";
+  await ui.find.onclick();
+  ui.hits.children[0].onclick();
+  assert.match(ui.selection.textContent, /option 1/);
+  ui.choose.onclick();
+  await ui.save.onclick();
+  assert.equal(submissions[0].choices["1"], hit.manual);
+  ui.options.children[1].onclick();
+  ui.choose.onclick();
+  await ui.save.onclick();
+  assert.equal(submissions[1].choices["1"], 1);
+  assert.equal(ui.options.children.length, 3);
+  ui.next.onclick();
+  ui.prev.onclick();
+  assert.equal(ui.options.children.length, 2);
+});
+
+test("a stale manual location cannot replace the active choices", async () => {
+  const { ui, load } = run({ studio: true, search: async () => ({}) });
+  ui.unchecked.onclick();
+  ui.choose.onclick();
+  await load(JSON.stringify({ plan: "pair", choices: { 3: hit.manual } }));
+  assert.match(ui.progressStatus.textContent, /no longer matches/);
+  assert.equal(ui.meter.textContent, "2 of 5 selected");
+  assert.equal(ui.headline.textContent, "quote 2");
+  assert.equal(ui.save.disabled, false);
 });
 
 test("a saved skip stays out of the pending queue", async () => {

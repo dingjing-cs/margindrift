@@ -68,6 +68,16 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 .tabs{margin:16px 0 0;flex-wrap:wrap;gap:6px}
 .tabs button{padding:6px 11px;font-size:13px}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:white;border-color:var(--ink)}
+#finder{border-top:1px solid var(--line);margin-top:20px;padding-top:14px;font-size:14px}
+#finder summary{color:var(--pine);font-weight:600;cursor:pointer;width:fit-content}
+#finder .fields{display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:12px 0 8px}
+#finder label{font-weight:600;min-width:0}
+#finder label:first-child{flex:1 1 220px}
+#finder input{display:block;margin-top:5px;padding:8px 10px;font:inherit;color:inherit;font-weight:400;border:1px solid #91a9a5;border-radius:6px;width:100%;min-width:0}
+#findStatus:not(:empty){margin:12px 0;color:var(--amber)}
+#hits{max-height:235px;overflow:auto;display:grid;gap:6px}
+#hits button{text-align:left;font-weight:400;overflow-wrap:anywhere}
+#hits strong{color:var(--pine);margin-right:12px}
 #empty{padding:48px 15%;text-align:center}
 #empty h2{margin-bottom:12px}
 #empty button{margin-top:18px}
@@ -148,6 +158,21 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
           <div class="tabs" id="options" aria-label="Possible locations"></div>
         </section>
       </div>
+      <details id="finder" hidden>
+        <summary data-zh="在修订版中手动查找位置">Find another location in the revision</summary>
+        <div class="fields">
+          <label><span data-zh="要标注的新版原文">Exact passage to mark</span>
+            <input id="query" type="search" maxlength="1000" autocomplete="off" spellcheck="false">
+          </label>
+          <label><span data-zh="指定页码（可选）">Page (optional)</span>
+            <input id="findPage" type="number" min="1" max="200" step="1" autocomplete="off">
+          </label>
+          <button id="find" data-zh="查找">Find</button>
+        </div>
+        <p class="small" data-zh="匹配时忽略空白，区分大小写。点击结果可预览，采用后才会替换当前选择。">Ignores spaces and preserves case. Click a result to preview it. Your selection changes only when you accept.</p>
+        <p id="findStatus" role="status"></p>
+        <div id="hits"></div>
+      </details>
     </article>
     <div class="actions" id="actions" hidden>
       <span role="status" id="selection"></span>
@@ -229,7 +254,7 @@ localize();
 const model = /*DATA*/null;
 if (model) start(model);
 
-function restoreChoices(raw, data) {
+function restoreChoices(raw, data, allowSearch = false) {
   const invalid = () => {
     throw Error(t("Invalid saved choices. No changes made.", "选择文件格式有误，当前选择未变。"));
   };
@@ -250,12 +275,31 @@ function restoreChoices(raw, data) {
   const rows = new Map(data.items.map((r) => [r.id, r]));
   const restored = new Map(Object.entries(file.choices));
   for (const [key, index] of restored) {
+    if (typeof index === "string" && /^[0-9]{1,10}\.[0-9]{1,10}\.[a-f0-9]{24}$/.test(index)) {
+      const row = rows.get(key);
+      if (!row?.span || row.status === "existing") invalid();
+      if (!allowSearch)
+        throw Error(
+          t(
+            "Open the same PDFs in the local studio to restore manual locations.",
+            "请在本机工作台打开同一对 PDF，恢复手动位置。",
+          ),
+        );
+      continue;
+    }
     if (!rows.has(key) || !Number.isInteger(index) || index < 0 || index >= rows.get(key).options.length)
       invalid();
   }
   // Older files store only the choices. Infer changes to the original defaults.
   const touched = file.reviewed === undefined ? [] : file.reviewed;
-  if (!Array.isArray(touched) || touched.some((id) => !rows.has(id) || !rows.get(id).options.length))
+  if (
+    !Array.isArray(touched) ||
+    touched.some(
+      (id) =>
+        !rows.has(id) ||
+        (!rows.get(id).options.length && !(rows.get(id).span && rows.get(id).status === "unresolved")),
+    )
+  )
     invalid();
   const manual = new Set(touched);
   for (const r of data.items) {
@@ -282,11 +326,13 @@ function saveText(name, mime, text) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function start(data, exportPdf, back) {
+function start(data, exportPdf, back, search) {
   const $ = (id) => document.getElementById(id);
   let labels;
   const choices = new Map(data.items.filter((r) => r.status === "ready").map((r) => [r.id, 0]));
   const manual = new Set();
+  const placed = new Map();
+  let inspected = null;
   const pending = (row) => row.status === "review" && !manual.has(row.id);
   let current = 0,
     candidate = 0,
@@ -375,8 +421,8 @@ function start(data, exportPdf, back) {
         node(
           "p",
           t(
-            "The surrounding text now joins here. Check for a deletion or move. No mark will be added.",
-            "原来的前后文在此处相接。请检查文字是否已删除或移到其他位置。此条不会写入新版。",
+            "The surrounding text now joins here. Check for a deletion or move. This gap cannot be highlighted.",
+            "原来的前后文在此处相接。请检查文字是否已删除或移到其他位置。无法在空缺处添加高亮。",
           ),
           "small",
         ),
@@ -384,6 +430,19 @@ function start(data, exportPdf, back) {
       return;
     }
     if (target === "dst") {
+      if (row.manual) {
+        box.append(
+          node(
+            "p",
+            t(
+              "Manual location. Verify that the comment still applies.",
+              "手动定位，请核对原批注是否仍然适用。",
+            ),
+            "small",
+          ),
+        );
+        return;
+      }
       const kind = row.exact
         ? chinese
           ? "规范化后文字相同"
@@ -427,6 +486,10 @@ function start(data, exportPdf, back) {
     }
   }
   function navigate(i) {
+    inspected = null;
+    $("finder").open = false;
+    $("query").value = $("findPage").value = $("findStatus").textContent = "";
+    $("hits").replaceChildren();
     current = i;
     candidate = choices.get(shown[i]?.id) ?? 0;
     render();
@@ -472,6 +535,7 @@ function start(data, exportPdf, back) {
     $("empty").hidden = !!r;
     $("card").hidden = $("actions").hidden = !r;
     if (!r) return;
+    $("finder").hidden = !search || !r.span || r.status === "existing";
     $("counter").textContent = current + 1 + " / " + shown.length;
     $("prev").disabled = current === 0;
     $("next").disabled = current === shown.length - 1;
@@ -481,22 +545,43 @@ function start(data, exportPdf, back) {
     $("state").className = "badge " + r.status;
     $("comment").hidden = !r.comment;
     $("comment").textContent = r.comment;
-    $("reason").textContent =
-      candidate === 0
+    const chosen = choices.get(r.id);
+    const options = new Map(r.options.map((o, i) => [i, o]));
+    if (placed.has(r.id)) options.set(placed.get(r.id).manual, placed.get(r.id));
+    if (inspected) options.set(inspected.manual, inspected);
+    const visible = options.get(candidate);
+    $("reason").textContent = visible?.manual
+      ? t(
+          "You found this passage. Check the old and new wording before deciding.",
+          "这是手动查找的位置，采用前请核对两边的原文。",
+        )
+      : candidate === 0
         ? describe(r.reason)
         : t(
             "Alternative location. Check both excerpts before choosing.",
             "备选位置，请在选择前核对两边的文字。",
           );
-    showChanges(r.options[candidate]);
+    showChanges(visible);
     excerpt("src", r);
-    excerpt("dst", r.options[candidate] || r.gap);
+    excerpt("dst", visible || r.gap);
     $("options").replaceChildren();
-    if (r.options.length > 1)
-      r.options.forEach((o, i) => {
+    if (!r.options.length && options.size) {
+      const reset = node("button", t("Original finding", "原定位结果"));
+      reset.setAttribute("aria-pressed", String(!visible));
+      reset.onclick = () => {
+        candidate = 0;
+        render();
+      };
+      $("options").append(reset);
+    }
+    if (options.size > 1 || !r.options.length || visible?.manual)
+      options.forEach((o, i) => {
         const tab = node(
           "button",
-          t("Option " + (i + 1) + " · p. " + o.page, "位置 " + (i + 1) + " · " + pageName(o.page)),
+          o.manual
+            ? (chosen === i ? t("Manual selection · ", "手动已选 · ") : t("Preview · ", "手动预览 · ")) +
+                pageName(o.page)
+            : t("Option " + (i + 1) + " · p. " + o.page, "位置 " + (i + 1) + " · " + pageName(o.page)),
         );
         tab.setAttribute("aria-pressed", String(i === candidate));
         tab.onclick = () => {
@@ -505,15 +590,16 @@ function start(data, exportPdf, back) {
         };
         $("options").append(tab);
       });
-    const chosen = choices.get(r.id);
     $("selection").textContent =
       chosen === undefined
         ? t("Excluded from export", "未选中，不会导出")
-        : t(
-            "Selected · option " + (chosen + 1) + " on page " + r.options[chosen].page,
-            "已选位置 " + (chosen + 1) + " · " + pageName(r.options[chosen].page),
-          );
-    $("choose").disabled = chosen === candidate || !r.options.length;
+        : typeof chosen === "string"
+          ? t("Manual selection · ", "手动已选 · ") + pageName(placed.get(r.id).page)
+          : t(
+              "Selected · option " + (chosen + 1) + " on page " + r.options[chosen].page,
+              "已选位置 " + (chosen + 1) + " · " + pageName(r.options[chosen].page),
+            );
+    $("choose").disabled = chosen === candidate || !visible;
     $("skip").disabled = chosen === undefined && (!r.options.length || manual.has(r.id));
   }
   function filter() {
@@ -522,6 +608,13 @@ function start(data, exportPdf, back) {
   }
   function update(include) {
     const id = shown[current].id;
+    if (include && $("choose").disabled) return;
+    if (include && inspected?.manual === candidate) placed.set(id, inspected);
+    if (!include || typeof candidate === "number") {
+      if (!include && typeof candidate === "string")
+        inspected = placed.get(id)?.manual === candidate ? placed.get(id) : inspected;
+      placed.delete(id);
+    }
     if (include) choices.set(id, candidate);
     else choices.delete(id);
     manual.add(id);
@@ -530,6 +623,85 @@ function start(data, exportPdf, back) {
     $("feedback").textContent = t("Changes not saved", "尚未保存");
     render();
   }
+  function reviewing(busy) {
+    document.querySelector(".layout").inert = $("back").disabled = $("language").disabled = busy;
+    $("save").disabled = busy || (!!exportPdf && !choices.size);
+  }
+  $("query").oninput = $("findPage").oninput = () => {
+    $("hits").replaceChildren();
+    $("findStatus").textContent = "";
+  };
+  $("query").onkeydown = $("findPage").onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      $("find").click();
+    }
+  };
+  $("find").onclick = async () => {
+    const row = shown[current];
+    if (!search || $("finder").hidden || !row) return;
+    const status = $("findStatus"),
+      hits = $("hits");
+    const query = $("query").value.trim();
+    const page = $("findPage").value;
+    hits.replaceChildren();
+    if (!query) {
+      status.textContent = t(
+        "Enter the passage as it appears in the revision.",
+        "请输入修订版中的原文。",
+      );
+      return;
+    }
+    if (!$("findPage").checkValidity()) {
+      status.textContent = t("Choose a valid page number.", "请输入有效的页码。");
+      return;
+    }
+    status.textContent = t("Searching the revision…", "正在查找修订版…");
+    reviewing(true);
+    try {
+      const result = await search("/find", { id: row.id, query, page: page ? Number(page) : null });
+      if (row !== shown[current]) return;
+      for (const hit of result.hits) {
+        const btn = node("button");
+        const [left, passage, right] = hit.quote;
+        btn.append(
+          node("strong", pageName(hit.page)),
+          left ? "…" + left.slice(-32) : "",
+          node("mark", passage),
+          right ? right.slice(0, 32) + "…" : "",
+        );
+        btn.onclick = () => {
+          if (row !== shown[current]) return;
+          inspected = hit;
+          candidate = hit.manual;
+          $("finder").open = false;
+          render();
+          $("reason").scrollIntoView({ block: "start" });
+        };
+        hits.append(btn);
+      }
+      status.textContent = result.more
+        ? t(
+            "Showing the first matches. Add words or enter a page number to narrow the search.",
+            "仅显示部分结果。请输入更长的原文或指定页码。",
+          )
+        : result.hits.length
+          ? t("Select a result to preview it.", "点击下方结果查看原文对照。")
+          : t(
+              "No usable matches. Try a shorter phrase from one page.",
+              "未找到可用位置。请试试同一页中的较短片段。",
+            );
+      if (result.skipped)
+        status.textContent += t(
+          " Existing marks or unsupported ranges were skipped.",
+          " 已跳过重复批注或无法定位的选区。",
+        );
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      reviewing(false);
+    }
+  };
   $("filter").onchange = filter;
   $("unchecked").onclick = () => {
     const index = data.items.indexOf(shown[current]);
@@ -569,17 +741,29 @@ function start(data, exportPdf, back) {
     const file = $("pick").files[0];
     $("pick").value = "";
     if (!file) return;
-    const workspace = document.querySelector(".layout");
-    workspace.inert = $("back").disabled = $("save").disabled = true;
+    reviewing(true);
     try {
       if (file.size > 2 * 1024 * 1024) throw Error(t("File exceeds 2 MiB.", "选择文件超过 2 MiB。"));
-      const loaded = restoreChoices(await file.text(), data);
+      const loaded = restoreChoices(await file.text(), data, !!search);
+      const custom = [...loaded.restored].filter(([, location]) => typeof location === "string");
+      const recovered = new Map();
+      if (custom.length) {
+        $("progressStatus").textContent = t("Checking manual locations…", "正在核验手动位置…");
+        const checked = await search("/restore", { choices: Object.fromEntries(custom) });
+        for (const [id, location] of custom) {
+          if (checked[id]?.manual !== location)
+            throw Error(t("Manual location no longer matches the revision.", "手动位置与修订版不一致。"));
+          recovered.set(id, checked[id]);
+        }
+      }
       if (
         changed &&
         !confirm(t("Replace unsaved choices with this file?", "用导入文件替换尚未保存的选择？"))
       )
         return;
       choices.clear();
+      placed.clear();
+      for (const [id, option] of recovered) placed.set(id, option);
       manual.clear();
       for (const [id, index] of loaded.restored) choices.set(id, index);
       for (const id of loaded.manual) manual.add(id);
@@ -599,8 +783,7 @@ function start(data, exportPdf, back) {
     } catch (err) {
       $("progressStatus").textContent = err.message;
     } finally {
-      workspace.inert = $("back").disabled = false;
-      $("save").disabled = !!exportPdf && !choices.size;
+      reviewing(false);
     }
   };
   $("omitted").onclick = () => {
@@ -646,8 +829,7 @@ function start(data, exportPdf, back) {
   $("save").onclick = async () => {
     const body = JSON.stringify({ plan: data.plan, choices: Object.fromEntries(choices) }, null, 2);
     if (exportPdf) {
-      const workspace = document.querySelector(".layout");
-      workspace.inert = $("save").disabled = $("back").disabled = $("language").disabled = true;
+      reviewing(true);
       $("save").textContent = t("Verifying…", "核验中…");
       $("feedback").textContent = t(
         "Checking the PDF and selected passages…",
@@ -663,7 +845,7 @@ function start(data, exportPdf, back) {
       } catch (error) {
         $("feedback").textContent = error.message;
       } finally {
-        workspace.inert = $("save").disabled = $("back").disabled = $("language").disabled = false;
+        reviewing(false);
         $("save").textContent = saveLabel();
         $("feedback").scrollIntoView({ block: "nearest" });
       }

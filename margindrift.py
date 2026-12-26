@@ -16,7 +16,7 @@ import pymupdf as pdf
 from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
 from pdfmarks import SUPPORTED, TextMap, copy_mark
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -173,12 +173,7 @@ def edit_candidates(old, new, a, b, bounds, others):
     return matches[:MAX_PROPOSALS], reason
 
 
-def analyze(old_doc, new_doc, images=True):
-    old, new = TextMap(old_doc), TextMap(new_doc)
-    if not new.text:
-        raise ValueError("The destination has no selectable text. Run OCR first.")
-    items = []
-    claims = defaultdict(list)
+def existing_marks(new_doc, new):
     existing = set()
     for page in new_doc:
         for ann in page.annots():
@@ -189,6 +184,16 @@ def analyze(old_doc, new_doc, images=True):
             except ValueError:
                 continue
             existing.add((a, b, ann.type[1], ann.info.get("content", "")))
+    return existing
+
+
+def analyze(old_doc, new_doc, images=True):
+    old, new = TextMap(old_doc), TextMap(new_doc)
+    if not new.text:
+        raise ValueError("The destination has no selectable text. Run OCR first.")
+    items = []
+    claims = defaultdict(list)
+    existing = existing_marks(new_doc, new)
     for page in old_doc:
         for ann in page.annots():
             kind = ann.type[1]
@@ -308,26 +313,111 @@ def exclusive(path, content):
         out.write(content)
 
 
-def checked_choices(path, key, items):
+def manual_option(row, key, mapping, doc, existing, start, end, images):
+    """Rebuild a reader-selected range from the PDF. Never accept browser rectangles."""
+    if (
+        "span" not in row
+        or row["kind"] not in SUPPORTED
+        or row["status"] == "existing"
+        or not 0 < end - start <= 300
+        or (start, end, row["kind"], row["comment"]) in existing
+    ):
+        raise ValueError("Unsupported manual location.")
+    page, boxes = mapping.geometry(start, end)
+    if mapping.coverage(page, boxes) != (start, end):
+        raise ValueError("A new mark would also cover adjacent text")
+    quote = mapping.snippet(start, end)
+    # A consistency check for old saves and accidental changes, not authorization.
+    source = [key, row["id"], page, start, end, quote]
+    stamp = digest(json.dumps(source, separators=(",", ":")).encode())[:24]
+    option = {
+        "manual": f"{start}.{end}.{stamp}",
+        "page": page + 1,
+        "span": [start, end],
+        "quote": quote,
+        "changes": contrast(row["quote"], quote),
+    }
+    if images:
+        option["image"] = preview(doc[page], boxes)
+    return option
+
+
+def find_targets(row, key, mapping, doc, query, page=None, images=False):
+    """Find literal text in the revision, including overlapping occurrences."""
+    if not isinstance(query, str) or len(query) > 1000:
+        raise ValueError("Enter 1 to 300 characters from the revision.")
+    query = "".join(
+        ch
+        for raw in query
+        if raw not in "\u00ad\u200b\ufeff"
+        for ch in unicodedata.normalize("NFKC", raw)
+        if not ch.isspace()
+    )
+    if not 0 < len(query) <= 300 or any(0xD800 <= ord(ch) <= 0xDFFF for ch in query):
+        raise ValueError("Enter 1 to 300 characters from the revision.")
+    if page is not None and (type(page) is not int or not 1 <= page <= len(doc)):
+        raise ValueError("Choose a valid revision page.")
+    if "span" not in row or row["status"] == "existing":
+        raise ValueError("Unsupported manual location.")
+    start, limit = (
+        mapping.starts[page - 1 : page + 1] if page else (0, len(mapping.text))
+    )
+    existing = existing_marks(doc, mapping)
+    hits = []
+    skipped = 0
+    while (pos := mapping.text.find(query, start, limit)) >= 0:
+        if len(hits) == 8 or skipped >= 100:
+            return {"hits": hits, "more": True, "skipped": skipped}
+        try:
+            hits.append(
+                manual_option(
+                    row, key, mapping, doc, existing, pos, pos + len(query), images
+                )
+            )
+        except ValueError:
+            skipped += 1
+        start = pos + 1
+    return {"hits": hits, "more": False, "skipped": skipped}
+
+
+def checked_choices(path, key, items, mapping=None, doc=None):
     if path is None:
         return {r["id"]: 0 for r in items if r["status"] == "ready"}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return validate_choices(data, key, items)
+    return validate_choices(data, key, items, mapping, doc)
 
 
-def validate_choices(data, key, items):
+def validate_choices(data, key, items, mapping=None, doc=None, images=False):
     if not isinstance(data, dict) or data.get("plan") != key:
         raise ValueError(
             "These decisions belong to different inputs or a different plan."
         )
     choices = data.get("choices")
-    valid = {r["id"]: len(r["options"]) for r in items}
-    if not isinstance(choices, dict) or any(
-        id not in valid or type(index) is not int or not 0 <= index < valid[id]
-        for id, index in choices.items()
-    ):
+    valid = {r["id"]: r for r in items}
+    if not isinstance(choices, dict) or not choices.keys() <= valid.keys():
         raise ValueError("Invalid selection in the decisions file.")
-    return choices
+    resolved = {}
+    existing = None
+    for identity, index in choices.items():
+        row = valid[identity]
+        if type(index) is int and 0 <= index < len(row["options"]):
+            resolved[identity] = index
+            continue
+        if not (
+            mapping is not None
+            and doc is not None
+            and isinstance(index, str)
+            and re.fullmatch(r"[0-9]{1,10}\.[0-9]{1,10}\.[a-f0-9]{24}", index)
+        ):
+            raise ValueError("Invalid selection in the decisions file.")
+        if existing is None:
+            existing = existing_marks(doc, mapping)
+        a, b, _ = index.split(".")
+        option = manual_option(row, key, mapping, doc, existing, int(a), int(b), images)
+        if option["manual"] != index:
+            raise ValueError("Manual location no longer matches the revision.")
+        resolved[identity] = option
+    return resolved
 
 
 def report(old_name, new_name, key, items):
@@ -347,7 +437,8 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
     for row in items:
         if row["id"] not in choices:
             continue
-        dest = row["options"][choices[row["id"]]]
+        choice = choices[row["id"]]
+        dest = row["options"][choice] if type(choice) is int else choice
         p, rects = mapping.geometry(*dest["span"])
         source_page = old_doc[row["page"] - 1]
         source = source_page.load_annot(row["xref"])
@@ -386,7 +477,7 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
         if not apply:
             content = report(old_path.name, new_path.name, key, items)
         else:
-            choices = checked_choices(decisions, key, items)
+            choices = checked_choices(decisions, key, items, mapping, new_doc)
             content = render_pdf(old_doc, new_doc, items, mapping, choices)
             counts["written"] = len(choices)
         if file_key(old_path) != old_hash or file_key(new_path) != new_hash:

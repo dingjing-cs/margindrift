@@ -27,7 +27,7 @@ python -m pip install -r requirements.txt
 python studio.py
 ```
 
-1. The studio opens a private loopback URL in your browser. Click **Try the example**, or choose the old and revised PDFs and click **Compare PDFs**.
+1. The studio opens a private loopback URL in your browser. Click **Try the example** or **Chinese library guide**, or choose the old and revised PDFs and click **Compare PDFs**.
 2. Select a note in the queue. If there are several possible locations, preview each one. **Use this location** confirms a choice. **Leave out** removes it from the export. Switching languages preserves your choices.
 3. Check the selection count, then **Save new PDF**. Open the downloaded `*-reviewed.pdf` to confirm the annotations. Keep both originals. If your browser asks where to save, choose a new filename.
 
@@ -35,9 +35,17 @@ The **Chinese library guide** sample has six notes. Two reservations move with t
 
 Use `python studio.py --no-browser` to print the private URL without opening a tab. Keep the URL private and stop the server with Ctrl+C when done. No account or cloud service is required. Use trusted PDFs on a single-user computer.
 
-Both PDF files are sent to the Python process on **127.0.0.1** for planning and again for export. The studio uses in-memory workers and never takes file paths from the browser. Its random access key lives in the current tab's session storage. A new session creates a new key. Reloading discards the active review. Downloads are saved by your browser.
+Both PDFs go to the Python process on **127.0.0.1** for each comparison, manual search, manual location restore and export. The studio uses in-memory workers and never takes file paths from the browser. Its random access key lives in the current tab's session storage. A new session creates a new key. Reloading discards the active review. Downloads are saved by your browser.
 
 Studio limits are 32 MiB and 200 pages per PDF, 60 source annotations with image previews or 500 in text-only mode, and two minutes per operation. For larger inputs, use the CLI. Use a recent desktop browser.
+
+## When the suggested passage is wrong
+
+In the local studio, expand **Find another location in the revision**. Paste the words you want to highlight and optionally enter a page number. Click a result to compare its context with the old comment. **Use this location** replaces the selection. A preview alone leaves the export unchanged. To try it, choose the old **8 minutes** note and search for **12 minutes before taking a reading** on page 3.
+
+Search matches up to 300 normalized characters, ignores spacing and preserves case. Results include up to eight supported matches in document order. Narrow a common phrase by page or add more words. Search requires readable source markup and a target range on one page. It skips existing copies and ranges with ambiguous geometry. A matching word elsewhere can have an entirely different meaning.
+
+Saved manual choices contain target offsets and a consistency check tied to this plan, annotation and passage. Use the studio to restore them, or use the CLI to apply them. Both reconstruct the target from the PDFs. A standalone HTML has only excerpts and cannot search or restore these choices. Only load decisions you trust.
 
 ## Resume a long review
 

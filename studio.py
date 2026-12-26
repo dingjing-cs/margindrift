@@ -19,10 +19,11 @@ FILE_LIMIT = 32 * 1024 * 1024
 CHOICE_LIMIT = 65536
 MAX_BODY = 8 + 2 * FILE_LIMIT + CHOICE_LIMIT
 SAMPLES = {"/notes.pdf", "/revision.pdf", "/notes-zh.pdf", "/revision-zh.pdf"}
+ACTIONS = ("/plan", "/text", "/apply", "/find", "/restore")
 
 
 def unpack(body, apply):
-    """Two big-endian lengths, two PDFs and, only for export, UTF-8 decisions."""
+    """Two big-endian lengths, two PDFs and optionally a UTF-8 request."""
     if len(body) < 8:
         raise ValueError("Missing files.")
     a, b = struct.unpack_from(">II", body)
@@ -42,14 +43,15 @@ def process(body, action):
     from margindrift import (
         analyze,
         digest,
+        find_targets,
         open_pdf,
         plan_key,
         render_pdf,
         validate_choices,
     )
 
-    apply = action == "/apply"
-    old, new, decisions = unpack(body, apply)
+    needs_data = action in ("/apply", "/find", "/restore")
+    old, new, decisions = unpack(body, needs_data)
     with ExitStack() as stack:
         src, dst = open_pdf(old, stack), open_pdf(new, stack)
         if max(len(src), len(dst)) > 200:
@@ -65,8 +67,33 @@ def process(body, action):
             raise ValueError("Choose text only for more than 60 annotations.")
         items, mapping = analyze(src, dst, images=action == "/plan")
         key = plan_key(digest(old), digest(new), items)
-        if apply:
-            choices = validate_choices(decisions, key, items)
+        if needs_data:
+            if not isinstance(decisions, dict) or decisions.get("plan") != key:
+                raise ValueError(
+                    "These decisions belong to different inputs or a different plan."
+                )
+            images = (
+                decisions.get("images") is True and count <= 60 and action != "/apply"
+            )
+            if action == "/find":
+                row = next((r for r in items if r["id"] == decisions.get("id")), None)
+                if row is None:
+                    raise ValueError("Unsupported manual location.")
+                result = find_targets(
+                    row,
+                    key,
+                    mapping,
+                    dst,
+                    decisions.get("query"),
+                    decisions.get("page"),
+                    images,
+                )
+                return json.dumps(result).encode()
+            choices = validate_choices(decisions, key, items, mapping, dst, images)
+            if action == "/restore":
+                return json.dumps(
+                    {k: v for k, v in choices.items() if isinstance(v, dict)}
+                ).encode()
             return render_pdf(src, dst, items, mapping, choices)
         return json.dumps({"items": items, "plan": key}).encode()
 
@@ -159,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return self.reject(403, "Invalid host or origin.")
-        if self.path not in ("/plan", "/text", "/apply"):
+        if self.path not in ACTIONS:
             return self.reject(404, "Not found.")
         auth = self.headers.get("Authorization", "")
         if not auth.isascii() or not hmac.compare_digest(
@@ -215,9 +242,7 @@ def main():
         action="store_true",
         help="Print the private link without opening a tab",
     )
-    parser.add_argument(
-        "--worker", choices=["/plan", "/text", "/apply"], help=argparse.SUPPRESS
-    )
+    parser.add_argument("--worker", choices=ACTIONS, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
         return worker(args.worker)

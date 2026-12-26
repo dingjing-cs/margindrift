@@ -174,6 +174,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!response.ok) {
       const msg = await response.text();
       const errors = {
+        "Choose a valid revision page.": "页码超出修订版范围，请重新输入。",
+        "Enter 1 to 300 characters from the revision.": "请输入修订版中的 1 至 300 个字符。",
+        "Manual location no longer matches the revision.": "手动位置与修订版不一致，当前选择未变。",
+        "Unsupported manual location.": "手动位置不可用或已有相同批注。",
+        "These decisions belong to different inputs or a different plan.": "文件或迁移方案已变化，请重新比对。",
         "No embedded annotations in the first PDF. Export it with annotations first.":
           "原版 PDF 中没有批注。请先导出带批注的版本。",
         "Choose text only for more than 60 annotations.": "批注超过 60 条，请勾选仅显示文字。",
@@ -223,7 +228,12 @@ document.addEventListener("DOMContentLoaded", () => {
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       }
-      start(plan, exportPdf, () => location.reload());
+      const images = !byId("lite").checked;
+      async function search(action, details) {
+        const response = await request(files, action, JSON.stringify({...details,plan:plan.plan,images}));
+        return response.json();
+      }
+      start(plan, exportPdf, () => location.reload(), search);
       byId("language").disabled = false;
       byId("launch").hidden = true;
       window.scrollTo(0, 0);

@@ -2,13 +2,17 @@
 
 import json
 import struct
+import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
+from pathlib import Path
 
 import pymupdf as pdf
 
-from studio import FILE_LIMIT, ROOT, serve, unpack
+from margindrift import run
+from pdfmarks import TextMap
+from studio import FILE_LIMIT, ROOT, process, serve, unpack
 
 
 def pair(a, b):
@@ -107,6 +111,115 @@ class LocalStudio(unittest.TestCase):
         self.assertEqual(self.new, (ROOT / "revision.pdf").read_bytes())
         changed = pair(self.old, self.new + b"\n% new revision\n")
         self.assertEqual(self.request("/apply", changed + choices)[0], 400)
+
+    def test_manual_destination_resumes_and_exports_in_both_interfaces(self):
+        source, target = ROOT / "notes-zh.pdf", ROOT / "revision-zh.pdf"
+        files = pair(source.read_bytes(), target.read_bytes())
+        data = json.loads(process(files, "/text"))
+        row = data["items"][5]
+        query = "自助终端完成离馆登记"
+
+        def request(**extra):
+            return json.dumps(dict(plan=data["plan"], **extra)).encode()
+
+        payload = files + request(id=row["id"], page=1, query=query, images=True)
+        self.assertEqual(self.request("/find", payload, Authorization="")[0], 401)
+        code, result = self.request("/find", payload)
+        self.assertEqual(code, 200)
+        (option,) = json.loads(result)["hits"]
+        self.assertTrue(option["image"]["boxes"])
+        self.assertEqual(option["quote"][1], query)
+        self.assertNotEqual(option["span"], row["options"][0]["span"])
+        saved = request(choices={"1": 0, row["id"]: option["manual"]})
+        code, restored = self.request("/restore", files + saved)
+        self.assertEqual(code, 200)
+        self.assertEqual(
+            json.loads(restored),
+            {row["id"]: {k: v for k, v in option.items() if k != "image"}},
+        )
+        code, returned = self.request("/apply", files + saved)
+        self.assertEqual(code, 200)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out.pdf"
+            choices = Path(td) / "decisions.json"
+            choices.write_bytes(saved)
+            counts = run(source, target, out, apply=True, decisions=choices)
+            self.assertEqual(counts["written"], 2)
+            for raw in (returned, out.read_bytes()):
+                with pdf.open(stream=raw, filetype="pdf") as doc:
+                    mapping = TextMap(doc)
+                    marks = [
+                        (
+                            p.number + 1,
+                            a.info["content"],
+                            mapping.read(*mapping.locate(p.number, a.vertices)),
+                        )
+                        for p in doc
+                        for a in p.annots()
+                    ]
+                    self.assertEqual(
+                        marks,
+                        [
+                            (1, row["comment"], query),
+                            (2, data["items"][0]["comment"], "预约凭证"),
+                        ],
+                    )
+
+    def test_manual_search_handles_spaces_multiple_hits_and_invalid_requests(self):
+        data = json.loads(process(self.files, "/text"))
+        row = next(r for r in data["items"] if r["status"] == "unresolved")
+
+        def find(**change):
+            request = {
+                "plan": data["plan"],
+                "id": row["id"],
+                "query": "spare  sen\nsor",
+            }
+            return json.loads(
+                process(
+                    self.files + json.dumps({**request, **change}).encode(), "/find"
+                )
+            )
+
+        result = find()
+        self.assertEqual([hit["page"] for hit in result["hits"]], [2, 3])
+        self.assertEqual(find(page=3)["hits"], result["hits"][1:])
+        self.assertEqual(find(page=1)["hits"], [])
+        self.assertTrue(find(query="e")["more"])
+        self.assertEqual(len(find(query="e")["hits"]), 8)
+        self.assertEqual(find(query="spare sensor Z")["hits"], [])
+        for args in (
+            {"id": "missing"},
+            {"plan": "stale"},
+            {"page": False},
+            {"page": 4},
+            {"query": "  "},
+            {"query": 5},
+            {"query": "x" * 301},
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                find(**args)
+
+    def test_manual_choice_does_not_cross_annotations_or_accept_edited_ranges(self):
+        data = json.loads(process(self.files, "/text"))
+        row = next(r for r in data["items"] if r["status"] == "unresolved")
+
+        def body(**extra):
+            return self.files + json.dumps({"plan": data["plan"], **extra}).encode()
+
+        result = json.loads(process(body(id=row["id"], query="spare sensor"), "/find"))
+        token = result["hits"][0]["manual"]
+        wrong = next(r["id"] for r in data["items"] if r["id"] != row["id"])
+        for picks in (
+            {wrong: token},
+            {row["id"]: "1.3." + "0" * 24},
+            {row["id"]: "1" + token},
+            {row["id"]: {"manual": token}},
+            {row["id"]: False},
+        ):
+            for action in ("/restore", "/apply"):
+                with self.subTest(action=action), self.assertRaises(ValueError):
+                    process(body(choices=picks), action)
 
     def test_swapped_pair_and_missing_decisions(self):
         code, message = self.request("/text", pair(self.new, self.old))
