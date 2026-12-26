@@ -5,15 +5,16 @@ silver-label locator diagnostic. It cannot establish accuracy on user highlights
 """
 
 import argparse
+import json
+import re
 from collections import Counter
 from difflib import SequenceMatcher
-import json
 from pathlib import Path
-import re
+
 import pymupdf as pdf
 
 from anchors import occurrences, propose
-from margindrift import AUTO, file_key, analyze
+from margindrift import AUTO, analyze, file_key
 from pdfmarks import TextMap
 
 PAIRS = [
@@ -139,9 +140,10 @@ def evaluate(folder, pair):
         assert sum(v for k, v in counts.items() if k.startswith("embedded.")) == len(
             refs
         )
-    return dict(
-        inputs={p.name: file_key(p) for p in paths}, counts=dict(sorted(counts.items()))
-    )
+    return {
+        "inputs": {p.name: file_key(p) for p in paths},
+        "counts": dict(sorted(counts.items())),
+    }
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 """Text-only relocation. Offsets address normalized characters, never PDF points."""
 
+import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-import re
 
 WINDOW = 66
 MAX_OCCURRENCES = 250

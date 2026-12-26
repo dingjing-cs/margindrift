@@ -2,10 +2,11 @@
 
 from io import BytesIO
 from pathlib import Path
-from reportlab.pdfgen.canvas import Canvas
+
+import pymupdf as pdf
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import simpleSplit
-import pymupdf as pdf
+from reportlab.pdfgen.canvas import Canvas
 
 NORTH = "At North Pier, the morning crew logs the surface temperature before the tide turns. The spare sensor stays in the dry case until the team finishes the return trip."
 SOUTH = "The Southern Inlet station uses the spare sensor to check salt drift after each storm. Inspect the red seal and record the instrument number on the return sheet."

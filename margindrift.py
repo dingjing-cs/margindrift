@@ -16,7 +16,7 @@ import pymupdf as pdf
 from anchors import propose
 from pdfmarks import SUPPORTED, TextMap, copy_mark
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 

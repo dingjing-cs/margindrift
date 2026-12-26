@@ -27,7 +27,14 @@ nav{border:1px solid var(--line);border-radius:12px 0 0 12px;background:#f9fbfb;
 .line,.pages,.candidateHead{justify-content:space-between}
 nav .line{padding:18px 16px}
 select{font-size:14px;padding:6px;max-width:62%}
-#queue{max-height:calc(100vh - 250px);overflow:auto}
+#queue{max-height:calc(100vh - 335px);min-height:150px;overflow:auto}
+#unchecked{display:block;width:calc(100% - 32px);margin:0 16px 12px;font-size:14px;text-align:left;color:var(--amber);background:#fff8e5;border-color:#ebd69a}
+#progress{font-size:14px;padding:0 16px 12px;color:var(--pine)}
+#progress summary{font-weight:600;cursor:pointer;line-height:1.8}
+#progress button{display:block;width:100%;text-align:left;margin:8px 0 0;font-size:14px;padding:7px 10px}
+#progress p{font-size:13px;line-height:1.4;color:var(--mute);margin-top:8px}
+#progress[open] + #queue{max-height:calc(100vh - 530px)}
+#progressStatus:not(:empty){padding:10px;margin-bottom:0;background:#fff1be;color:var(--ink);overflow-wrap:anywhere}
 .entry{border:0;border-top:1px solid #dce5e4;display:block;width:100%;border-radius:0;background:none;text-align:left;padding:13px 16px;line-height:1.4}
 .entry[aria-current="true"]{box-shadow:inset 4px 0 var(--pine);background:#dceee9}
 .entry strong,.entry span.summary{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -79,7 +86,7 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 #fallback{padding:20px 0;color:var(--mute);line-height:1.7}
 @media(max-width:1050px){.compare{grid-template-columns:1fr}.layout{grid-template-columns:250px minmax(0,1fr)}header{gap:12px}#queue{max-height:75vh}}
 @media(max-width:735px){header{flex-wrap:wrap;padding-block:14px}.brand{flex:1}#files{order:4;width:100%;flex-basis:100%}#meter{font-size:12px}
-.layout{display:block}nav{border-radius:10px 10px 0 0}nav .line{padding:10px 16px}#queue{display:flex;max-height:none}
+.layout{display:block}nav{border-radius:10px 10px 0 0}nav .line{padding:10px 16px}#queue,#progress[open] + #queue{display:flex;max-height:none;min-height:0}
 .entry{flex:none;width:210px;border-right:1px solid var(--line)}main{border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}
 #selection{flex-basis:100%}.actions button{flex:1}.candidateHead{align-items:start;flex-wrap:wrap}}
 </style>
@@ -102,6 +109,16 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
       <strong data-zh="批注">Annotations</strong>
       <select id="filter" aria-label="Filter annotations"></select>
     </div>
+    <button id="unchecked" hidden></button>
+    <details id="progress">
+      <summary data-zh="进度与未迁移的批注">Progress and omitted notes</summary>
+      <button id="checkpoint" data-zh="保存进度" hidden>Save progress</button>
+      <button id="load" data-zh="导入已存选择">Load saved choices</button>
+      <input id="pick" type="file" accept=".json,application/json" hidden>
+      <button id="omitted" data-zh="下载未迁移的批注">Download omitted notes</button>
+      <p data-zh="导入同一批文件的 decisions.json 可恢复选择。批注清单含原文和笔记，请妥善保管。">Restore decisions.json for this pair. The notes file includes private excerpts and comments.</p>
+      <p id="progressStatus" role="status"></p>
+    </details>
     <div id="queue"></div>
   </nav>
   <main>
@@ -209,11 +226,65 @@ localize();
 const model = /*DATA*/null;
 if (model) start(model);
 
+function restoreChoices(raw, data) {
+  const invalid = () => {
+    throw Error(t("Invalid saved choices. No changes made.", "选择文件格式有误，当前选择未变。"));
+  };
+  let file;
+  try {
+    file = JSON.parse(raw);
+  } catch {
+    invalid();
+  }
+  if (!file || file.plan !== data.plan)
+    throw Error(
+      t(
+        "These choices belong to a different document pair or plan.",
+        "这些选择来自不同的文档或迁移方案。",
+      ),
+    );
+  if (!file.choices || typeof file.choices !== "object" || Array.isArray(file.choices)) invalid();
+  const rows = new Map(data.items.map((r) => [r.id, r]));
+  const restored = new Map(Object.entries(file.choices));
+  for (const [key, index] of restored) {
+    if (!rows.has(key) || !Number.isInteger(index) || index < 0 || index >= rows.get(key).options.length)
+      invalid();
+  }
+  // Older files store only the choices. Infer changes to the original defaults.
+  const touched = file.reviewed === undefined ? [] : file.reviewed;
+  if (!Array.isArray(touched) || touched.some((id) => !rows.has(id) || !rows.get(id).options.length))
+    invalid();
+  const manual = new Set(touched);
+  for (const r of data.items) {
+    const initial = r.status === "ready" ? 0 : undefined;
+    if (restored.get(r.id) !== initial) manual.add(r.id);
+  }
+  const current = file.at;
+  if (current !== undefined && !rows.has(current)) invalid();
+  const view = file.view === undefined ? "all" : file.view;
+  if (
+    view !== "all" &&
+    (!data.items.some((r) => r.status === view) || (current && rows.get(current).status !== view))
+  )
+    invalid();
+  return { restored, manual, current, view };
+}
+
+function saveText(name, mime, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 function start(data, exportPdf, back) {
   const $ = (id) => document.getElementById(id);
   let labels;
   const choices = new Map(data.items.filter((r) => r.status === "ready").map((r) => [r.id, 0]));
   const manual = new Set();
+  const pending = (row) => row.status === "review" && !manual.has(row.id);
   let current = 0,
     candidate = 0,
     changed = false;
@@ -223,9 +294,11 @@ function start(data, exportPdf, back) {
   $("feedback").textContent = "";
   $("save").disabled = false;
   $("back").hidden = !back;
+  $("checkpoint").hidden = !exportPdf;
   const saveLabel = () => (exportPdf ? t("Save new PDF", "保存新 PDF") : t("Save decisions", "保存选择"));
   function translateReview() {
     const previous = $("filter").value || "all";
+    $("progressStatus").textContent = "";
     $("filter").replaceChildren();
     labels = {
       ready: t("Ready", "可迁移"),
@@ -324,10 +397,10 @@ function start(data, exportPdf, back) {
     for (const [kind, old, revised] of option?.changes || []) {
       const line = node("p");
       line.append(
-        node("strong",labels[kind]),
-        node("del",old || t("none","无")),
-        node("span","→"),
-        node("ins",revised || t("none","无")),
+        node("strong", labels[kind]),
+        node("del", old || t("none", "无")),
+        node("span", "→"),
+        node("ins", revised || t("none", "无")),
       );
       changes.append(line);
     }
@@ -353,6 +426,10 @@ function start(data, exportPdf, back) {
       "已选 " + choices.size + " / " + data.items.length + " 条",
     );
     $("save").disabled = !!exportPdf && !choices.size;
+    const count = data.items.filter(pending).length;
+    $("unchecked").hidden = !count;
+    $("unchecked").textContent = t("Next unchecked (" + count + ")", "下一条待核对（" + count + "）");
+    $("omitted").disabled = !data.items.some((r) => r.status !== "existing" && !choices.has(r.id));
     shown.forEach((row, i) => {
       const btn = node("button", undefined, "entry");
       const status = manual.has(row.id)
@@ -383,8 +460,13 @@ function start(data, exportPdf, back) {
     $("state").className = "badge " + r.status;
     $("comment").hidden = !r.comment;
     $("comment").textContent = r.comment;
-    $("reason").textContent = candidate === 0 ? describe(r.reason) :
-      t("Alternative location. Check both excerpts before choosing.","备选位置，请在选择前核对两边的文字。");
+    $("reason").textContent =
+      candidate === 0
+        ? describe(r.reason)
+        : t(
+            "Alternative location. Check both excerpts before choosing.",
+            "备选位置，请在选择前核对两边的文字。",
+          );
     showChanges(r.options[candidate]);
     excerpt("src", r);
     excerpt("dst", r.options[candidate]);
@@ -411,7 +493,7 @@ function start(data, exportPdf, back) {
             "已选位置 " + (chosen + 1) + " · " + pageName(r.options[chosen].page),
           );
     $("choose").disabled = chosen === candidate || !r.options.length;
-    $("skip").disabled = chosen === undefined;
+    $("skip").disabled = chosen === undefined && (!r.options.length || manual.has(r.id));
   }
   function filter() {
     shown = data.items.filter((r) => $("filter").value === "all" || $("filter").value === r.status);
@@ -423,10 +505,19 @@ function start(data, exportPdf, back) {
     else choices.delete(id);
     manual.add(id);
     changed = true;
+    $("progressStatus").textContent = "";
     $("feedback").textContent = t("Changes not saved", "尚未保存");
     render();
   }
   $("filter").onchange = filter;
+  $("unchecked").onclick = () => {
+    const index = data.items.indexOf(shown[current]);
+    const next = data.items.findIndex((r, i) => i > index && pending(r));
+    $("filter").value = "all";
+    shown = data.items;
+    navigate(next < 0 ? shown.findIndex(pending) : next);
+    $("headline").scrollIntoView({ block: "nearest" });
+  };
   $("showall").onclick = () => {
     $("filter").value = "all";
     filter();
@@ -435,6 +526,86 @@ function start(data, exportPdf, back) {
   $("next").onclick = () => navigate(current + 1);
   $("choose").onclick = () => update(true);
   $("skip").onclick = () => update(false);
+  function checkpoint() {
+    const snapshot = {
+      plan: data.plan,
+      choices: Object.fromEntries(choices),
+      reviewed: [...manual],
+      at: shown[current]?.id,
+      view: $("filter").value,
+    };
+    saveText("decisions.json", "application/json", JSON.stringify(snapshot, null, 2));
+    changed = false;
+    $("feedback").textContent = t(
+      "Keep decisions.json to resume this review or use the apply command.",
+      "保留 decisions.json 可恢复进度，也可交给 apply 命令。",
+    );
+    if ($("progress").open) $("progressStatus").textContent = $("feedback").textContent;
+  }
+  $("checkpoint").onclick = checkpoint;
+  $("load").onclick = () => $("pick").click();
+  $("pick").onchange = async () => {
+    const file = $("pick").files[0];
+    $("pick").value = "";
+    if (!file) return;
+    const workspace = document.querySelector(".layout");
+    workspace.inert = $("back").disabled = $("save").disabled = true;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw Error(t("File exceeds 2 MiB.", "选择文件超过 2 MiB。"));
+      const loaded = restoreChoices(await file.text(), data);
+      if (
+        changed &&
+        !confirm(t("Replace unsaved choices with this file?", "用导入文件替换尚未保存的选择？"))
+      )
+        return;
+      choices.clear();
+      manual.clear();
+      for (const [id, index] of loaded.restored) choices.set(id, index);
+      for (const id of loaded.manual) manual.add(id);
+      $("filter").value = loaded.view;
+      shown = data.items.filter((r) => loaded.view === "all" || loaded.view === r.status);
+      changed = false;
+      navigate(
+        Math.max(
+          0,
+          shown.findIndex((r) => r.id === loaded.current),
+        ),
+      );
+      $("feedback").textContent = $("progressStatus").textContent = t(
+        "Choices restored. Review before saving.",
+        "已恢复选择，保存前请核对。",
+      );
+    } catch (err) {
+      $("progressStatus").textContent = err.message;
+    } finally {
+      workspace.inert = $("back").disabled = false;
+      $("save").disabled = !!exportPdf && !choices.size;
+    }
+  };
+  $("omitted").onclick = () => {
+    const left = data.items.filter((r) => r.status !== "existing" && !choices.has(r.id));
+    const lines = [
+      data.old + " → " + data.new,
+      t("Omitted notes", "未迁移的批注") + " (" + left.length + ")",
+    ];
+    for (const row of left) {
+      const reason = manual.has(row.id)
+        ? t("Left out by reviewer", "复核后不迁移")
+        : describe(row.reason);
+      lines.push(
+        "",
+        "#" + row.id + " · " + pageName(row.page) + " · " + describe(row.kind) + " · " + reason,
+      );
+      const [before, selected, after] = row.quote;
+      if (selected) lines.push(before + " [" + selected + "] " + after);
+      if (row.comment) lines.push(row.comment);
+    }
+    saveText("omitted-notes.txt", "text/plain;charset=utf-8", lines.join("\n") + "\n");
+    $("progressStatus").textContent = t(
+      "Check omitted-notes.txt for the remaining comments.",
+      "请查看 omitted-notes.txt 中的待处理批注。",
+    );
+  };
   const beforeLeave = (e) => {
     if (changed) {
       e.preventDefault();
@@ -477,17 +648,7 @@ function start(data, exportPdf, back) {
       }
       return;
     }
-    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
-    const link = node("a");
-    link.href = url;
-    link.download = "decisions.json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    changed = false;
-    $("feedback").textContent = t(
-      "Use decisions.json with the apply command.",
-      "请将 decisions.json 交给 apply 命令。",
-    );
+    checkpoint();
   };
   translateReview();
 }

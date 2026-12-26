@@ -37,6 +37,14 @@ Both PDF files are sent to the Python process on **127.0.0.1** for planning and 
 
 Studio limits are 32 MiB and 200 pages per PDF, 60 source annotations with image previews or 500 in text-only mode, and two minutes per operation. For larger inputs, use the CLI. Use a recent desktop browser.
 
+## Resume a long review
+
+Open **Progress and omitted notes** and choose **Save progress**. In the standalone HTML, use **Save decisions** in the header. Both download `decisions.json`. It stores a plan identifier, choices, reviewed items, current annotation and filter. There is no autosave.
+
+Reopen the same review, or compare the same two files again. Choose **Load saved choices** and select that JSON (up to 2 MiB). The page checks the plan and every option before replacing your selection. Older decisions also work when the plan matches. **Next unchecked** jumps to a **Check** item where you haven't explicitly chosen a location or **Leave out**.
+
+**Download omitted notes** saves a text file with comments, available excerpts and reasons for exclusions across all filters. Marks already present in the revision are skipped. This file contains private text. Keep it with your originals.
+
 ## CLI and portable reviews
 
 After installing the dependencies, generate a standalone review for the included example.
@@ -86,7 +94,10 @@ In [five real paper revisions](REVISIONS.md) a simple two-way context script cor
 
 ```sh
 python -m unittest -v
+node --test test_review.cjs
 ```
+
+Node 20+ is only needed for the optional review-script tests.
 
 [anchors.py](anchors.py) ranks spans. [pdfmarks.py](pdfmarks.py) maps glyphs to text and back. [margindrift.py](margindrift.py) validates decisions and creates the output. [review.html](review.html) is the shared template. [studio.py](studio.py) adds the [file picker](studio.html) and runs the same checks as the CLI. [example.html](example.html) is a working sample.
 
