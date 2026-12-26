@@ -253,6 +253,7 @@ const translation = {
   "Selection is very short": "选中文字太短",
   "Surrounding text changed": "前后文有改动",
   "Nearby number changed": "附近的数字有改动",
+  "Adjacent modal wording changed": "紧邻选区的要求用词有变，请核对原评论是否适用",
   "Nearby negation changed": "附近的否定词有改动",
   "Word boundaries changed": "分词或空格有改动",
   "Exact text and distinct context": "文字相同，前后文足以区分位置",
@@ -519,7 +520,7 @@ function start(data, exportPdf, back, search) {
   function excerpt(target, row, edits) {
     const box = $(target);
     box.replaceChildren();
-    $(target + "page").textContent = row ? pagesOf(row) : "";
+    $(target + "page").textContent = row ? pagesOf(row) + (row.label ? " · " + row.label : "") : "";
     if (!row) {
       const msg =
         shown[current].status === "existing"
@@ -706,6 +707,8 @@ function start(data, exportPdf, back, search) {
       "numbers-after": t("Numbers after", "后文数字"),
       "negation-before": t("Negation before", "前文否定词"),
       "negation-after": t("Negation after", "后文否定词"),
+      "modal-before": t("Wording just before", "紧邻选区的前文"),
+      "modal-after": t("Wording just after", "紧邻选区的后文"),
     };
     for (const [kind, before, after] of option?.changes || []) {
       let old = before,
@@ -851,6 +854,13 @@ function start(data, exportPdf, back, search) {
             "备选位置，请在选择前核对两边的文字。",
           );
     showChanges(visible);
+    if (r.label && !visible?.manual && (r.status === "review" || r.label !== visible?.label))
+      $("reason").textContent += t(
+        " Compare the printed labels. The original is near " +
+          r.label +
+          ". Numbers may change between versions.",
+        " 原选区附近的行首编号为「" + r.label + "」。请对照备选位置，编号也可能变化。",
+      );
     previewButton(r, visible || r.gap);
     const edits = compareWording(r, visible);
     const hint = $("editHint");
@@ -888,7 +898,9 @@ function start(data, exportPdf, back, search) {
           o.manual
             ? (chosen === i ? t("Manual selection · ", "手动已选 · ") : t("Preview · ", "手动预览 · ")) +
                 pageName(o.page)
-            : t("Option " + (i + 1) + " · ", "位置 " + (i + 1) + " · ") + pagesOf(o),
+            : t("Option " + (i + 1) + " · ", "位置 " + (i + 1) + " · ") +
+                pagesOf(o) +
+                (o.label ? " · " + o.label : ""),
         );
         tab.setAttribute("aria-pressed", String(i === candidate));
         tab.onclick = () => {

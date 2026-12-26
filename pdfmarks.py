@@ -1,5 +1,6 @@
 """Extract horizontal PDF markup and turn normalized offsets back into rectangles."""
 
+import re
 import unicodedata
 from bisect import bisect_left
 from dataclasses import dataclass
@@ -16,6 +17,15 @@ SUPPORTED = {
 
 NON_MARKS = (pdf.PDF_ANNOT_LINK, pdf.PDF_ANNOT_POPUP, pdf.PDF_ANNOT_WIDGET)
 HIDDEN = pdf.PDF_ANNOT_IS_HIDDEN | pdf.PDF_ANNOT_IS_INVISIBLE | pdf.PDF_ANNOT_IS_NO_VIEW
+
+# Examples: A4b), 3.1.4, 第十二条. Bare line numbers are not enough.
+LINE_LABEL = re.compile(
+    r"^[-–•∗●◦○]?\s*("
+    r"(?:[A-Z]\d|\d)[A-Za-z0-9]{0,9}\+{0,9}\)(?=\s|$)"
+    # A single decimal point frequently belongs to a measurement in a table.
+    r"|[1-9]\d{0,2}(?:\.\d{1,3}){2,5}(?=[:\s)]|$)"
+    r"|第[〇零一二三四五六七八九十百千万\d]{1,8}[条款节])"
+)
 
 
 def mark_refs(doc, page_no):
@@ -279,6 +289,27 @@ class TextMap:
         start, end = positions[0], positions[-1] + 1
         self.geometry(start, end)
         return start, end
+
+    def line_label(self, pos):
+        """Nearest printed label in the preceding 96 characters on this page."""
+        page = self.glyphs[pos].page
+        end = pos
+        for i in range(pos - 1, max(self.starts[page], pos - 96) - 1, -1):
+            if i and self.glyphs[i - 1].line == self.glyphs[i].line:
+                continue
+            prefix = self.read(i, min(i + 28, end))
+            match = LINE_LABEL.match(prefix)
+            # A selection can start mid-token, e.g. inside 1.2.3kg.
+            if match and not (
+                match.end() == len(prefix)
+                and end == pos
+                and self.glyphs[pos].line == self.glyphs[i].line
+                and not self.glyphs[pos].space
+                and not match[1].startswith("第")
+            ):
+                return match[1]
+            end = i
+        return None
 
     def snippet(self, a, b):
         page = self.glyphs[a].page

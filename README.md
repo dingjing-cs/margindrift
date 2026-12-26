@@ -58,6 +58,12 @@ The review underlines some differences in and near the selection. Check **Ready 
 
 This is a short text comparison. It can flag line wrapping and new citation numbers. It skips split locations, long comparisons and unmatched snippet edges, and can miss important edits. Check the passages before saving even if you see no underlines.
 
+### Checking a rule or specification
+
+If *must not* changes to *should not* immediately before an unchanged highlight, the review can show both expressions and leave the move unchecked. This is a small vocabulary of literal English and Chinese replacements. It can miss a deletion or a paraphrase.
+
+Sometimes several proposed locations sit near numbered lines. Compare the labels next to the page numbers before you choose. A label describes a nearby line, and may belong to a different paragraph. Labels never affect the ranking. The [historical rulebook comparison](RULEBOOK.md) shows a wrong first choice, a misleading number and a case where a short script gets all 240 actions right.
+
 ### Local processing
 
 Use `python studio.py --no-browser` to print the private URL without opening a tab. Keep the URL private and stop the server with Ctrl+C when done. No account or cloud service is required. Use trusted PDFs on a single-user computer.
@@ -154,6 +160,8 @@ This is a text-based tool for horizontal, selectable PDF text. It cannot reconst
 A page number can change between a preprint and publication. A short quotation may appear many times in the same paper. [Zotero readers have reported this problem](https://forums.zotero.org/discussion/125669/transfering-my-annotations-from-old-pdf-to-new-pdf). [pdf-annotations-transfer](https://github.com/maforn/pdf-annotations-transfer) is a useful alternative with exact and fuzzy search. MarginDrift emphasizes side-by-side evidence, explicit decisions and withholding uncertain matches.
 
 In [five real paper revisions](REVISIONS.md) a simple two-way context script correctly located 841 of 859 simulated highlights. MarginDrift preselected fewer, flagging cases such as nearby numbers that changed. See the [reopened output PDFs comparison](COMPARISON.md) for precise coverage and the [edit diagnostics](EDITS.md) for what happens when highlighted words change. The [earlier four-pair experiment](BENCHMARK.md) also tests synthetic nearby edits. None measure real reader acceptance.
+
+We also [tested passages selected by people answering research questions](EVIDENCE.md). See how a page number can interrupt an otherwise exact match, and how often a unique text search is enough.
 
 ## Development
 

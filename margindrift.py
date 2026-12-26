@@ -20,7 +20,7 @@ else:
     import pdfmarks
     import replies
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -106,6 +106,27 @@ def nearby_numbers(text, before):
     return values
 
 
+MODAL = (
+    r"\b(?:must|shall|should|may)(?:\s+not)?\b|必须|应当|应该|可以|不得|不应|禁止|允许"
+)
+EDGES = {
+    0: re.compile(r"(?:" + MODAL + r")$", re.IGNORECASE),
+    2: re.compile(r"^(?:" + MODAL + r")", re.IGNORECASE),
+}
+
+
+def modal_edits(before, after):
+    """Spot literal replacements touching the selection. Never infer intent."""
+    for i, pattern in EDGES.items():
+        if before[i] == after[i]:
+            continue
+        left = pattern.search(before[i].strip())
+        right = pattern.search(after[i].strip())
+        if left and right and left[0].casefold() != right[0].casefold():
+            side = "before" if i == 0 else "after"
+            yield ["modal-" + side, left[0], right[0]]
+
+
 def contrast(before, after):
     """Describe literal edits next to a proposed destination."""
     differences = []
@@ -123,6 +144,7 @@ def contrast(before, after):
                 differences.append(
                     [kind + "-" + side, " · ".join(old), " · ".join(new)]
                 )
+    differences.extend(modal_edits(before, after))
     return differences
 
 
@@ -142,6 +164,8 @@ def wording_check(before, after):
         for i in (0, 2)
     ):
         return "Nearby number changed"
+    if any(modal_edits(before, after)):
+        return "Adjacent modal wording changed"
     return AUTO
 
 
@@ -248,6 +272,23 @@ def deferred_clips(mapping, option):
         part["clip"] = clip_ref(mapping, part["page"], *part["span"])
 
 
+def show_labels(row, old, new):
+    """Numbered lines are clues for the reader, not evidence for auto-approval."""
+    if len(row["options"]) < 2:
+        return
+    label = old.line_label(row["span"][0])
+    if not label:
+        return
+    options = [(o, new.line_label(o["span"][0])) for o in row["options"]]
+    labels = {value for _, value in options if value}
+    if label not in labels or len(labels) < 2:
+        return
+    row["label"] = label
+    for option, value in options:
+        if value:
+            option["label"] = value
+
+
 def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
     """Only manual search can use a focused row. It omits cross-row checks."""
     pdfmarks.index_inline_marks(old_doc)
@@ -351,6 +392,7 @@ def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None):
                 row["options"].append(item)
             if not row["options"]:
                 continue
+            show_labels(row, old, new)
             top = row["options"][0]
             row["status"] = "review"
             if "parts" in top:

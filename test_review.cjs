@@ -152,6 +152,27 @@ test("failed preview is retryable and unavailable page crops fall back to text",
   assert.equal(ui.save.disabled, true);
 });
 
+test("printed labels help compare rival passages but never choose one", async () => {
+  const rule = row("1", "review", 2);
+  rule.label = "B2c)";
+  rule.options[0].label = "A4b1)";
+  rule.options[1].label = "B2c)";
+  rule.options[1].changes = [["modal-before", "must not", "should not"]];
+  const { ui, submissions } = run({ studio: true, model: { ...data, items: [rule] } });
+  assert.match(ui.srcpage.textContent, /B2c/);
+  assert.match(ui.reason.textContent, /printed labels/);
+  assert.match(ui.options.children[0].textContent, /A4b1/);
+  assert.match(ui.options.children[1].textContent, /B2c/);
+  assert.match(ui.dstpage.textContent, /A4b1/);
+  ui.options.children[1].onclick();
+  assert.match(ui.dstpage.textContent, /B2c/);
+  assert.equal(ui.changes.children[0].children[0].textContent, "Wording just before");
+  assert.equal(ui.save.disabled, true);
+  ui.choose.onclick();
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: 1 });
+});
+
 test("two page crops require one explicit decision and report two new marks", async () => {
   const split = row("1", "review", 1);
   Object.assign(split.options[0], {
