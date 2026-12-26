@@ -1,6 +1,7 @@
 """Extract horizontal PDF markup and turn normalized offsets back into rectangles."""
 
 import unicodedata
+from bisect import bisect_left
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -31,6 +32,7 @@ class Glyph:
 class TextMap:
     def __init__(self, document):
         self.starts = []
+        self._centers = {}
         self.glyphs = []
         self.text = ""
         chars = []
@@ -144,13 +146,35 @@ class TextMap:
             if not quad.is_rectangular:
                 raise ValueError("Skewed annotation")
             boxes.append(quad.rect)
-        positions = []
-        lo, hi = self.starts[page_no : page_no + 2]
-        for k in range(lo, hi):
-            x0, y0, x1, y1 = self.glyphs[k].box
-            mid = pdf.Point((x0 + x1) / 2, (y0 + y1) / 2)
-            if any(mid in rect for rect in boxes):
-                positions.append(k)
+        return self.coverage(page_no, boxes)
+
+    def coverage(self, page_no, boxes):
+        # Reuse one y-sorted index per touched page. PDF rectangles include
+        # the top and left edges and exclude the bottom and right edges.
+        if page_no not in self._centers:
+            lo, hi = self.starts[page_no : page_no + 2]
+            centers = []
+            for k in range(lo, hi):
+                x0, y0, x1, y1 = self.glyphs[k].box
+                centers.append(((y0 + y1) / 2, (x0 + x1) / 2, k))
+            self._centers[page_no] = sorted(centers)
+        centers = self._centers[page_no]
+        indices = set()
+        for rect in boxes:
+            first = bisect_left(centers, (rect.y0,))
+            last = bisect_left(centers, (rect.y1,))
+            line = None
+            for _, x, k in centers[first:last]:
+                if rect.x0 <= x < rect.x1:
+                    if line is not None and self.glyphs[k].line != line:
+                        raise ValueError(
+                            "One markup rectangle overlaps multiple text lines"
+                        )
+                    line = self.glyphs[k].line
+                    indices.add(k)
+            if line is None:
+                raise ValueError("No selectable text under the markup")
+        positions = sorted(indices)
         if not positions:
             raise ValueError("No selectable text under the markup")
         if positions[-1] - positions[0] + 1 != len(positions):

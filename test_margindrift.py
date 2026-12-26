@@ -9,7 +9,7 @@ import pymupdf as pdf
 
 from anchors import propose
 from demo import create_demo
-from margindrift import AUTO, analyze, file_key, report, run, wording_check
+from margindrift import AUTO, analyze, contrast, file_key, report, run, wording_check
 from pdfmarks import TextMap
 
 
@@ -64,6 +64,23 @@ class Locator(unittest.TestCase):
 
     def test_limit_repetition(self):
         self.assertEqual(self.find("common", "common" * 251)[0], [])
+
+    def test_show_the_actual_edits(self):
+        before = ["do not store at -12.5 degrees", "8 minutes", "with 5% loss"]
+        after = ["do store at +12.5 degrees", "12 minutes", "with 15% loss"]
+        self.assertEqual(
+            contrast(before, after),
+            [
+                ["selection", "8 minutes", "12 minutes"],
+                ["numbers-before", "-12.5", "+12.5"],
+                ["negation-before", "not", ""],
+                ["numbers-after", "5%", "15%"],
+            ],
+        )
+        self.assertEqual(
+            wording_check(["-3.1", "x", ""], ["+3.1", "x", ""]), "Nearby number changed"
+        )
+        self.assertEqual(contrast(["禁止", "操作", ""], ["禁止", "操作", ""]), [])
 
 
 class PdfReview(unittest.TestCase):
@@ -232,6 +249,57 @@ class PdfReview(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "Discontinuous"):
                 m.locate(0, mark.vertices)
+
+    def test_one_surviving_copy_cannot_identify_the_source(self):
+        line = (
+            "Trace the path from the intake toward the second station and confirm "
+            "the spare sensor has been inspected for damage before leaving the "
+            "field office with the rest of the equipment."
+        )
+        with pdf.open() as original, pdf.open() as revision:
+            for doc in (original, original, revision):
+                page = doc.new_page()
+                page.insert_textbox(pdf.Rect(40, 40, 450, 300), line)
+            page = original[0]
+            page.add_highlight_annot(page.search_for("sensor"))
+            marks, _ = analyze(original, revision, images=False)
+            item = marks[0]
+            self.assertEqual(item["status"], "review")
+            self.assertIn("Reverse match", item["reason"])
+            self.assertEqual(item["options"][0]["page"], 1)
+
+    def test_single_quad_crossing_two_lines_is_not_a_safe_selection(self):
+        with pdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((60, 70), "upper")
+            page.insert_text((60, 88), "lower")
+            one, two = page.search_for("upper")[0], page.search_for("lower")[0]
+            merged = page.add_highlight_annot(one | two)
+            separate = page.add_highlight_annot([one, two])
+            mapping = TextMap(doc)
+            with self.assertRaisesRegex(ValueError, "overlaps multiple"):
+                mapping.locate(0, merged.vertices)
+            self.assertEqual(mapping.locate(0, separate.vertices), (0, 10))
+
+    def test_center_index_matches_rectangle_membership(self):
+        with pdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((30, 40), "slim wide glyphs and spaces")
+            mapping = TextMap(doc)
+            for x0 in range(25, 155, 7):
+                box = pdf.Rect(x0, 24, x0 + 17, 48)
+                expected = []
+                for k, glyph in enumerate(mapping.glyphs):
+                    x, y, right, bottom = glyph.box
+                    if pdf.Point((x + right) / 2, (y + bottom) / 2) in box:
+                        expected.append(k)
+                if expected:
+                    self.assertEqual(
+                        mapping.coverage(0, [box]), (expected[0], expected[-1] + 1)
+                    )
+                else:
+                    with self.assertRaises(ValueError):
+                        mapping.coverage(0, [box])
 
 
 if __name__ == "__main__":

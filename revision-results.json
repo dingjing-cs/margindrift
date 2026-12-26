@@ -1,0 +1,358 @@
+{
+  "results": [
+    {
+      "counts": {
+        "actual": {
+          "diff.correct": 510,
+          "diff.held": 80,
+          "fixed.correct": 554,
+          "fixed.held": 36,
+          "long.correct": 578,
+          "long.held": 12,
+          "mutual.correct": 568,
+          "mutual.held": 22,
+          "probes": 590,
+          "read_mismatch": 4,
+          "reciprocal.correct": 578,
+          "reciprocal.held": 12,
+          "review.absent": 4,
+          "review.first": 37,
+          "studio.correct": 549,
+          "studio.held": 41,
+          "verified_writes": 549,
+          "why.Nearby number changed": 25,
+          "why.One markup rectangle overlaps multiple text lines": 4,
+          "why.Reverse match cannot confirm the original passage": 1,
+          "why.Similar passages compete": 9,
+          "why.Word boundaries changed": 2
+        },
+        "removed": {
+          "diff.held": 589,
+          "diff.wrong": 1,
+          "fixed.held": 584,
+          "fixed.wrong": 6,
+          "long.held": 585,
+          "long.wrong": 5,
+          "mutual.held": 589,
+          "mutual.wrong": 1,
+          "probes": 590,
+          "read_mismatch": 4,
+          "reciprocal.held": 590,
+          "studio.held": 590
+        },
+        "reversed": {
+          "diff.correct": 7,
+          "diff.held": 583,
+          "fixed.correct": 554,
+          "fixed.held": 36,
+          "long.correct": 577,
+          "long.held": 13,
+          "mutual.correct": 568,
+          "mutual.held": 22,
+          "probes": 590,
+          "read_mismatch": 4,
+          "reciprocal.correct": 577,
+          "reciprocal.held": 13,
+          "review.absent": 4,
+          "review.first": 36,
+          "review.other": 1,
+          "studio.correct": 549,
+          "studio.held": 41,
+          "verified_writes": 549,
+          "why.Nearby number changed": 25,
+          "why.One markup rectangle overlaps multiple text lines": 4,
+          "why.Reverse match cannot confirm the original passage": 1,
+          "why.Similar passages compete": 9,
+          "why.Word boundaries changed": 2
+        }
+      },
+      "inputs": {
+        "1807.06209v1.pdf": "00e4d57965f4285e3a10b7fbd7ba61c0e209fa3be75e987dede2ca0591e215b2",
+        "1807.06209v4.pdf": "8e172730faf07c9f4ff3fdcc7043f76ed67df6f76066d47df30d693025b6ce77"
+      }
+    },
+    {
+      "counts": {
+        "actual": {
+          "diff.correct": 71,
+          "diff.held": 2,
+          "fixed.correct": 52,
+          "fixed.held": 21,
+          "long.correct": 73,
+          "mutual.correct": 55,
+          "mutual.held": 18,
+          "probes": 73,
+          "reciprocal.correct": 73,
+          "review.first": 20,
+          "studio.correct": 53,
+          "studio.held": 20,
+          "verified_writes": 53,
+          "why.Nearby number changed": 20
+        },
+        "removed": {
+          "diff.held": 73,
+          "fixed.held": 73,
+          "long.held": 73,
+          "mutual.held": 73,
+          "probes": 73,
+          "reciprocal.held": 73,
+          "studio.held": 73
+        },
+        "reversed": {
+          "diff.correct": 3,
+          "diff.held": 69,
+          "diff.wrong": 1,
+          "fixed.correct": 52,
+          "fixed.held": 21,
+          "long.correct": 73,
+          "mutual.correct": 55,
+          "mutual.held": 18,
+          "probes": 73,
+          "reciprocal.correct": 73,
+          "review.first": 20,
+          "studio.correct": 53,
+          "studio.held": 20,
+          "verified_writes": 53,
+          "why.Nearby number changed": 20
+        }
+      },
+      "inputs": {
+        "2210.05687v1.pdf": "77ea9652ac4485543438fcb864eafd13c378569643cd5db6c64ea6d1bea7c2f9",
+        "2210.05687v2.pdf": "a0e68a97a4b11e0419b93c4bfda6c906183a7e6f02b5ba48562368d50a204a21"
+      }
+    },
+    {
+      "counts": {
+        "actual": {
+          "diff.correct": 20,
+          "diff.held": 9,
+          "fixed.correct": 24,
+          "fixed.held": 5,
+          "long.correct": 29,
+          "mutual.correct": 25,
+          "mutual.held": 4,
+          "probes": 29,
+          "reciprocal.correct": 29,
+          "review.first": 5,
+          "studio.correct": 24,
+          "studio.held": 5,
+          "verified_writes": 24,
+          "why.Nearby number changed": 4,
+          "why.Word boundaries changed": 1
+        },
+        "removed": {
+          "diff.held": 29,
+          "fixed.held": 29,
+          "long.held": 29,
+          "mutual.held": 29,
+          "probes": 29,
+          "reciprocal.held": 29,
+          "studio.held": 29
+        },
+        "reversed": {
+          "diff.held": 29,
+          "fixed.correct": 24,
+          "fixed.held": 5,
+          "long.correct": 29,
+          "mutual.correct": 25,
+          "mutual.held": 4,
+          "probes": 29,
+          "reciprocal.correct": 29,
+          "review.first": 5,
+          "studio.correct": 24,
+          "studio.held": 5,
+          "verified_writes": 24,
+          "why.Nearby number changed": 4,
+          "why.Word boundaries changed": 1
+        }
+      },
+      "inputs": {
+        "2202.00057v1.pdf": "1dbfc779428d5e9c5158fbce50e52b7a706dd892aa7a59582fcbf0584442be96",
+        "2202.00057v2.pdf": "fe84d5541d68021079d9c9e0c10f305733c9bfbd6e1c8cec8dcf60b8dece4d8e"
+      }
+    },
+    {
+      "counts": {
+        "actual": {
+          "diff.correct": 27,
+          "diff.held": 3,
+          "fixed.correct": 22,
+          "fixed.held": 8,
+          "long.correct": 30,
+          "mutual.correct": 24,
+          "mutual.held": 6,
+          "probes": 30,
+          "reciprocal.correct": 30,
+          "review.first": 7,
+          "studio.correct": 23,
+          "studio.held": 7,
+          "verified_writes": 23,
+          "why.Nearby number changed": 7
+        },
+        "removed": {
+          "diff.held": 30,
+          "fixed.held": 30,
+          "long.held": 29,
+          "long.wrong": 1,
+          "mutual.held": 30,
+          "probes": 30,
+          "reciprocal.held": 30,
+          "studio.held": 30
+        },
+        "reversed": {
+          "diff.correct": 2,
+          "diff.held": 28,
+          "fixed.correct": 22,
+          "fixed.held": 8,
+          "long.correct": 30,
+          "mutual.correct": 24,
+          "mutual.held": 6,
+          "probes": 30,
+          "reciprocal.correct": 30,
+          "review.first": 7,
+          "studio.correct": 23,
+          "studio.held": 7,
+          "verified_writes": 23,
+          "why.Nearby number changed": 7
+        }
+      },
+      "inputs": {
+        "1706.03734v1.pdf": "b8b6085ae9bdef0afd0d0ca348fbd0c43eb13cb597ecf73f4df80c62d56e0f3a",
+        "1706.03734v2.pdf": "a1a52c4b45cc4b6769d17ee9598197a5b18c30e1d4109af745893aed4cb7c0c1"
+      }
+    },
+    {
+      "counts": {
+        "actual": {
+          "diff.correct": 127,
+          "diff.held": 10,
+          "fixed.correct": 118,
+          "fixed.held": 19,
+          "long.correct": 131,
+          "long.held": 6,
+          "mutual.correct": 127,
+          "mutual.held": 10,
+          "probes": 137,
+          "read_mismatch": 2,
+          "reciprocal.correct": 131,
+          "reciprocal.held": 6,
+          "review.absent": 2,
+          "review.first": 18,
+          "studio.correct": 117,
+          "studio.held": 20,
+          "verified_writes": 117,
+          "why.Nearby number changed": 10,
+          "why.One markup rectangle overlaps multiple text lines": 2,
+          "why.Similar passages compete": 6,
+          "why.Word boundaries changed": 2
+        },
+        "removed": {
+          "diff.held": 137,
+          "fixed.held": 135,
+          "fixed.wrong": 2,
+          "long.held": 135,
+          "long.wrong": 2,
+          "mutual.held": 137,
+          "probes": 137,
+          "read_mismatch": 2,
+          "reciprocal.held": 137,
+          "studio.held": 137
+        },
+        "reversed": {
+          "diff.correct": 3,
+          "diff.held": 131,
+          "diff.wrong": 3,
+          "fixed.correct": 118,
+          "fixed.held": 19,
+          "long.correct": 131,
+          "long.held": 6,
+          "mutual.correct": 127,
+          "mutual.held": 10,
+          "probes": 137,
+          "read_mismatch": 2,
+          "reciprocal.correct": 131,
+          "reciprocal.held": 6,
+          "review.absent": 2,
+          "review.first": 18,
+          "studio.correct": 117,
+          "studio.held": 20,
+          "verified_writes": 117,
+          "why.Nearby number changed": 10,
+          "why.One markup rectangle overlaps multiple text lines": 2,
+          "why.Similar passages compete": 6,
+          "why.Word boundaries changed": 2
+        }
+      },
+      "inputs": {
+        "1207.7235v1.pdf": "a172c7b711595d8009c82b1abfbb8e741f0ca4ab9c000317d59ac9002986a8f3",
+        "1207.7235v2.pdf": "b24f67a66b6756d48474b6c8df8d0ce723f61ffa154cbe662312698f6f801dc2"
+      }
+    }
+  ],
+  "totals": {
+    "actual": {
+      "diff.correct": 755,
+      "diff.held": 104,
+      "fixed.correct": 770,
+      "fixed.held": 89,
+      "long.correct": 841,
+      "long.held": 18,
+      "mutual.correct": 799,
+      "mutual.held": 60,
+      "probes": 859,
+      "read_mismatch": 6,
+      "reciprocal.correct": 841,
+      "reciprocal.held": 18,
+      "review.absent": 6,
+      "review.first": 87,
+      "studio.correct": 766,
+      "studio.held": 93,
+      "verified_writes": 766,
+      "why.Nearby number changed": 66,
+      "why.One markup rectangle overlaps multiple text lines": 6,
+      "why.Reverse match cannot confirm the original passage": 1,
+      "why.Similar passages compete": 15,
+      "why.Word boundaries changed": 5
+    },
+    "removed": {
+      "diff.held": 858,
+      "diff.wrong": 1,
+      "fixed.held": 851,
+      "fixed.wrong": 8,
+      "long.held": 851,
+      "long.wrong": 8,
+      "mutual.held": 858,
+      "mutual.wrong": 1,
+      "probes": 859,
+      "read_mismatch": 6,
+      "reciprocal.held": 859,
+      "studio.held": 859
+    },
+    "reversed": {
+      "diff.correct": 15,
+      "diff.held": 840,
+      "diff.wrong": 4,
+      "fixed.correct": 770,
+      "fixed.held": 89,
+      "long.correct": 840,
+      "long.held": 19,
+      "mutual.correct": 799,
+      "mutual.held": 60,
+      "probes": 859,
+      "read_mismatch": 6,
+      "reciprocal.correct": 840,
+      "reciprocal.held": 19,
+      "review.absent": 6,
+      "review.first": 86,
+      "review.other": 1,
+      "studio.correct": 766,
+      "studio.held": 93,
+      "verified_writes": 766,
+      "why.Nearby number changed": 66,
+      "why.One markup rectangle overlaps multiple text lines": 6,
+      "why.Reverse match cannot confirm the original passage": 1,
+      "why.Similar passages compete": 15,
+      "why.Word boundaries changed": 5
+    }
+  }
+}

@@ -105,8 +105,8 @@
     },
     {
       "counts": {
-        "embedded.correct": 25,
-        "embedded.held": 6,
+        "embedded.correct": 24,
+        "embedded.held": 7,
         "near_edit.best_context.correct": 2,
         "near_edit.best_context.held": 28,
         "near_edit.best_context.wrong": 1,
@@ -137,8 +137,8 @@
     }
   ],
   "total": {
-    "embedded.correct": 102,
-    "embedded.held": 39,
+    "embedded.correct": 101,
+    "embedded.held": 40,
     "near_edit.best_context.correct": 17,
     "near_edit.best_context.held": 96,
     "near_edit.best_context.wrong": 28,

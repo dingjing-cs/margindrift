@@ -51,6 +51,13 @@ figure i{position:absolute;background:#ffe961b5;mix-blend-mode:multiply;pointer-
 blockquote{margin:12px 0;font:18px/1.6 Cambria,Georgia,serif;color:#425454;overflow-wrap:anywhere}
 mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 .reason{font-size:15px;color:var(--mute);margin-top:6px}
+#changes{display:grid;gap:6px;margin-top:12px}
+#changes:empty{display:none}
+#changes p{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;overflow-wrap:anywhere}
+#changes strong{font-size:13px;color:var(--mute);margin-right:4px}
+#changes del,#changes ins{padding:2px 6px;border-radius:3px;font-weight:600}
+#changes del{color:#853d1b;background:#fce9db}
+#changes ins{color:#13564b;background:#dff2ed;text-decoration:none}
 .tabs{margin:16px 0 0;flex-wrap:wrap;gap:6px}
 .tabs button{padding:6px 11px;font-size:13px}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:white;border-color:var(--ink)}
@@ -115,6 +122,7 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
       <h1 id="headline">Generate a review with the MarginDrift CLI</h1>
       <p id="comment" class="note" hidden></p>
       <p class="reason" id="reason"></p>
+      <div id="changes"></div>
       <div class="compare">
         <section><div class="line"><h2 data-zh="原版">Original</h2><span class="page" id="srcpage"></span></div><div id="src"></div></section>
         <section>
@@ -142,6 +150,9 @@ let chinese = navigator.language.toLowerCase().startsWith("zh");
 const t = (en, zh) => (chinese ? zh : en);
 const pageName = (n) => t("Page " + n, "第 " + n + " 页");
 const translation = {
+  "One markup rectangle overlaps multiple text lines": "同一个批注区域覆盖了多行文字，无法准确分离",
+  "A new mark would also cover adjacent text": "新批注会同时覆盖相邻文字",
+  "Reverse match cannot confirm the original passage": "从新版反查时，无法确认对应的原文段落",
   Highlight: "高亮",
   Underline: "下划线",
   Squiggly: "波浪线",
@@ -300,6 +311,27 @@ function start(data, exportPdf, back) {
       );
     }
   }
+  function showChanges(option) {
+    const changes = $("changes");
+    changes.replaceChildren();
+    const labels = {
+      selection: t("Selected text", "选中文字"),
+      "numbers-before": t("Numbers before", "前文数字"),
+      "numbers-after": t("Numbers after", "后文数字"),
+      "negation-before": t("Negation before", "前文否定词"),
+      "negation-after": t("Negation after", "后文否定词"),
+    };
+    for (const [kind, old, revised] of option?.changes || []) {
+      const line = node("p");
+      line.append(
+        node("strong",labels[kind]),
+        node("del",old || t("none","无")),
+        node("span","→"),
+        node("ins",revised || t("none","无")),
+      );
+      changes.append(line);
+    }
+  }
   function navigate(i) {
     current = i;
     candidate = choices.get(shown[i]?.id) ?? 0;
@@ -351,7 +383,9 @@ function start(data, exportPdf, back) {
     $("state").className = "badge " + r.status;
     $("comment").hidden = !r.comment;
     $("comment").textContent = r.comment;
-    $("reason").textContent = describe(r.reason);
+    $("reason").textContent = candidate === 0 ? describe(r.reason) :
+      t("Alternative location. Check both excerpts before choosing.","备选位置，请在选择前核对两边的文字。");
+    showChanges(r.options[candidate]);
     excerpt("src", r);
     excerpt("dst", r.options[candidate]);
     $("options").replaceChildren();

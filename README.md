@@ -2,7 +2,7 @@
 
 **Move highlights and comments to a revised PDF.** Compare the old and new passages side by side, check changed wording, then save a separate copy. Works offline after installation. English and Chinese interfaces are included.
 
-[中文指南](GUIDE.zh-CN.md) · [Reproducible evaluation](BENCHMARK.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
+[中文指南](GUIDE.zh-CN.md) · [Five-pair evaluation](REVISIONS.md) · [Download the standalone review example](https://github.com/dingjing-cs/margindrift/raw/refs/heads/main/example.html)
 
 ## Try it before installing
 
@@ -69,8 +69,8 @@ Zotero stores its own marks in its database. First [export a copy with embedded 
 
 ## What gets copied
 
-- **Ready** requires exact normalized text, sufficiently strong context on both sides, and a clear lead over competing occurrences. Ready items are preselected. Context percentages are similarity scores, not probabilities.
-- **Check** includes competing matches, changed wording and some changes to nearby quantities or negation. A changed selection may be proposed when both flanks survive. You choose whether to carry the note over.
+- **Ready** requires exact normalized text, sufficiently strong context on both sides, and a clear lead over competing occurrences. Matching backwards must also identify the original passage. Ready items are preselected. The percentages measure text similarity.
+- **Check** includes competing matches, changed wording and some changes to nearby quantities or negation. A changed selection may be proposed when both flanks survive. For short edits the review shows the old and new text, numbers or negation side by side. Check whether the old note still makes sense.
 - **Unresolved** covers unsupported annotations, no viable match and unsupported geometry. **Already present** covers an existing mark with the same location, type and comment. Both are excluded.
 - The output preserves highlights, underlines, strikeouts and squiggly underlines with basic color, opacity, author, subject and comment metadata. Existing markings in the revision are retained. Before writing, the program reopens the result in memory and checks the text span covered by each added mark.
 
@@ -80,7 +80,7 @@ This is a text-based tool for horizontal, selectable PDF text. It cannot reconst
 
 A page number can change between a preprint and publication. A short quotation may appear many times in the same paper. [Zotero readers have reported this problem](https://forums.zotero.org/discussion/125669/transfering-my-annotations-from-old-pdf-to-new-pdf). [pdf-annotations-transfer](https://github.com/maforn/pdf-annotations-transfer) is a useful alternative with exact and fuzzy search. MarginDrift emphasizes side-by-side evidence, explicit decisions and withholding uncertain matches.
 
-In a [small diagnostic](BENCHMARK.md) with 141 simulated highlights on four real paper revisions, 102 were automatically located at the expected span and 39 were held. Fixed context matching performed similarly on stable passages. The harder tests inserted nearby edits or removed text. These results are not a user study or an estimate for arbitrary documents.
+In [five real paper revisions](REVISIONS.md) a simple two-way context script correctly located 841 of 859 simulated highlights. MarginDrift preselected fewer, flagging cases such as nearby numbers that changed. The [earlier four-pair experiment](BENCHMARK.md) also tests synthetic nearby edits. Neither experiment measures real reader acceptance.
 
 ## Development
 

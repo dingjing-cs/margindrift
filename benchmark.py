@@ -25,7 +25,7 @@ PAIRS = [
 
 
 def samples(x, y):
-    """One repeated complete word per 460-character bucket, distant flanks uniquely paired."""
+    """One repeated span per bucket, bounded by spaces before normalization."""
     seen = set()
     for a, g in enumerate(x.glyphs):
         if not g.space or a < 110 or a // 460 in seen or not g.horizontal:

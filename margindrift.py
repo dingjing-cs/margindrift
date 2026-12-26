@@ -16,7 +16,7 @@ import pymupdf as pdf
 from anchors import propose
 from pdfmarks import SUPPORTED, TextMap, copy_mark
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -85,6 +85,43 @@ def open_pdf(path, stack):
     return doc
 
 
+def negatives(text):
+    return re.findall(
+        r"\b(?:no|not|never|without|cannot|neither|none)\b|n't\b|[不无未非否勿]",
+        text.casefold(),
+    )
+
+
+def nearby_numbers(text, before):
+    """Keep whole tokens when only one end of a number lies inside the window."""
+    values = []
+    for match in re.finditer(r"[+−-]?\d+(?:[.,]\d+)*%?", text):
+        between = text[match.end() :] if before else text[: match.start()]
+        if len("".join(between.split())) < 16:
+            values.append(match.group())
+    return values
+
+
+def contrast(before, after):
+    """Describe literal edits next to a proposed destination."""
+    differences = []
+    if before[1] != after[1] and max(len(before[1]), len(after[1])) <= 100:
+        differences.append(["selection", before[1], after[1]])
+    for i, side in ((0, "before"), (2, "after")):
+        left, right = before[i], after[i]
+        if left == right:
+            continue
+        for kind, old, new in (
+            ("numbers", nearby_numbers(left, i == 0), nearby_numbers(right, i == 0)),
+            ("negation", negatives(left), negatives(right)),
+        ):
+            if old != new:
+                differences.append(
+                    [kind + "-" + side, " · ".join(old), " · ".join(new)]
+                )
+    return differences
+
+
 def wording_check(before, after):
     """A space or polarity change can invert a claim even with a stable quote."""
 
@@ -94,14 +131,13 @@ def wording_check(before, after):
     if inside(before[1]) != inside(after[1]):
         return "Word boundaries changed"
 
-    def negatives(text):
-        return re.findall(
-            r"\b(?:no|not|never|without|cannot|neither|none)\b|n't\b|[不无未非否勿]",
-            text.casefold(),
-        )
-
     if any(negatives(before[i]) != negatives(after[i]) for i in (0, 2)):
         return "Nearby negation changed"
+    if any(
+        nearby_numbers(before[i], i == 0) != nearby_numbers(after[i], i == 0)
+        for i in (0, 2)
+    ):
+        return "Nearby number changed"
     return AUTO
 
 
@@ -152,6 +188,8 @@ def analyze(old_doc, new_doc, images=True):
             for index, c in enumerate(candidates):
                 try:
                     p, rects = new.geometry(c.start, c.end)
+                    if new.coverage(p, rects) != (c.start, c.end):
+                        raise ValueError("A new mark would also cover adjacent text")
                 except ValueError as err:
                     if index == 0:
                         row["reason"] = str(err)
@@ -172,6 +210,9 @@ def analyze(old_doc, new_doc, images=True):
                 }
                 if images:
                     item["image"] = preview(new_doc[p], rects)
+                differences = contrast(row["quote"], item["quote"])
+                if differences:
+                    item["changes"] = differences
                 row["options"].append(item)
             if not row["options"]:
                 continue
@@ -179,6 +220,12 @@ def analyze(old_doc, new_doc, images=True):
             row["status"] = "review"
             if row["reason"] == AUTO:
                 row["reason"] = wording_check(row["quote"], top["quote"])
+            if row["reason"] == AUTO:
+                # If the original passage was deleted, its surviving twin may
+                # look unique in the revision. Ask which source it came from.
+                reverse, why = propose(new.text, old.text, *top["span"])
+                if why != AUTO or (reverse[0].start, reverse[0].end) != (a, b):
+                    row["reason"] = "Reverse match cannot confirm the original passage"
             if row["reason"] == AUTO and top["exact"]:
                 row["status"] = "ready"
                 claims[tuple(top["span"])].append(row)
