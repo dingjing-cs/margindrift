@@ -74,6 +74,16 @@ class LocalStudio(unittest.TestCase):
             with self.assertRaises(ValueError):
                 unpack(body, apply)
 
+    def test_rejection_does_not_wait_for_pdf_bytes(self):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)
+        self.addCleanup(connection.close)
+        connection.putrequest("POST", "/plan")
+        connection.putheader("Content-Length", str(FILE_LIMIT))
+        connection.endheaders()
+        response = connection.getresponse()
+        self.assertEqual(response.status, 401)
+        self.assertIn(b"private link", response.read())
+
     def test_review_then_download(self):
         code, body = self.request("/plan", self.files)
         self.assertEqual(code, 200, body[:120])

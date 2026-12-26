@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -139,26 +140,42 @@ class Handler(BaseHTTPRequestHandler):
             )
         self.send(404, "Not found.")
 
+    def reject(self, code, message):
+        # Reply immediately. Closing over unread data can reset the connection
+        # on Windows and hide the status. Discard in-flight bytes in small chunks.
+        self.send(code, message)
+        try:
+            remaining = min(int(self.headers.get("Content-Length", "0")), MAX_BODY)
+            deadline = time.monotonic() + 0.25
+            self.connection.settimeout(0.1)
+            while remaining > 0 and time.monotonic() < deadline:
+                chunk = self.rfile.read1(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (OSError, ValueError):
+            pass
+
     def do_POST(self):
         if not self.allowed():
-            return self.send(403, "Invalid host or origin.")
+            return self.reject(403, "Invalid host or origin.")
         if self.path not in ("/plan", "/text", "/apply"):
-            return self.send(404, "Not found.")
+            return self.reject(404, "Not found.")
         auth = self.headers.get("Authorization", "")
         if not auth.isascii() or not hmac.compare_digest(
             auth, "Bearer " + self.server.key
         ):
-            return self.send(401, "Reopen the private link printed by the studio.")
+            return self.reject(401, "Reopen the private link printed by the studio.")
         if self.headers.get_content_type() != "application/octet-stream":
-            return self.send(415, "Expected a binary PDF pair.")
+            return self.reject(415, "Expected a binary PDF pair.")
         try:
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             size = 0
         if not 8 <= size <= MAX_BODY:
-            return self.send(413, "Invalid size. Each PDF must be 32 MiB or smaller.")
+            return self.reject(413, "Invalid size. Each PDF must be 32 MiB or smaller.")
         if not self.server.busy.acquire(blocking=False):
-            return self.send(409, "Another comparison is running. Try again shortly.")
+            return self.reject(409, "Another comparison is running. Try again shortly.")
         try:
             body = self.rfile.read(size)
             if len(body) != size:
