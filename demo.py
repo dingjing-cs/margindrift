@@ -218,13 +218,69 @@ def library_guide(revised, discussion=False):
         return doc.tobytes(deflate=True, no_new_id=True)
 
 
-def create_demo(folder, chinese=False, discussion=False):
+def page_break_sheet(revised, chinese):
+    """The same marked sentence is now interrupted by a page number."""
+    if chinese:
+        heading, first, second, after = (
+            "林间图书馆　／　归还借阅设备",
+            "归还录音设备时，请把充电线和防风罩",
+            "一起装回收纳袋，交给一楼服务台。",
+            "工作人员会当面核对设备清单。",
+        )
+        author, comment = "小周", "存储卡也要装回袋子里吗？"
+        reviewer, reply = "小林", "存储卡留在设备里就好。"
+    else:
+        heading, first, second, after = (
+            "WOODLAND LIBRARY  /  Equipment returns",
+            "When returning a recorder, pack the cable and windscreen",
+            "in the same bag and take it to the ground floor desk.",
+            "The librarian will check the contents with you.",
+        )
+        author, comment = "Robin", "Should the memory card also go in the bag?"
+        reviewer, reply = "Sam", "Please leave it in the recorder."
+    with pdf.open() as doc:
+
+        def line(y, text, heading=False):
+            page.insert_text(
+                (46, y),
+                text,
+                fontname="china-s" if chinese else "helv",
+                fontsize=13 if heading else 15,
+                color=(0.10, 0.44, 0.38) if heading else (0.1, 0.2, 0.2),
+            )
+
+        page = doc.new_page(width=512, height=640)
+        line(507 if revised else 70, heading, True)
+        line(551 if revised else 114, first)
+        if revised:
+            page.insert_text((252, 610), "1", fontsize=12)
+            page = doc.new_page(width=512, height=640)
+        line(64 if revised else 140, second)
+        line(90 if revised else 166, after)
+        if not revised:
+            boxes = [page.search_for(part, quads=True)[0] for part in (first, second)]
+            mark = page.add_highlight_annot(boxes)
+            mark.set_info(title=author, content=comment)
+            mark.update()
+            note = page.add_text_annot((12, 110), reply)
+            note.set_info(title=reviewer)
+            note.set_irt_xref(mark.xref)
+            note.update()
+        return doc.tobytes(deflate=True, no_new_id=True)
+
+
+def create_demo(folder, chinese=False, discussion=False, page_break=False):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
     suffix = "-zh" if chinese else ""
     old, new = folder / f"notes{suffix}.pdf", folder / f"revision{suffix}.pdf"
     if any(p.exists() for p in (old, new, folder / "review.html")):
         raise FileExistsError("Use a new demo directory.")
+    if page_break:
+        for target, revised in [(old, False), (new, True)]:
+            with target.open("xb") as out:
+                out.write(page_break_sheet(revised, chinese))
+        return old, new
     if chinese:
         for target, revised in [(old, False), (new, True)]:
             with target.open("xb") as out:

@@ -14,7 +14,14 @@ from pathlib import Path
 import pymupdf as pdf
 
 from anchors import MAX_PROPOSALS, edit_bounds, match_at, propose
-from pdfmarks import HIDDEN, SUPPORTED, TextMap, copy_mark, index_inline_marks
+from pdfmarks import (
+    HIDDEN,
+    SUPPORTED,
+    TextMap,
+    copy_mark,
+    east_asian,
+    index_inline_marks,
+)
 from replies import (
     NotePositions,
     collect_reply,
@@ -24,7 +31,7 @@ from replies import (
     join_threads,
 )
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -195,6 +202,48 @@ def existing_marks(new_doc, new):
     return existing
 
 
+def destination(doc, mapping, match, source, row, existing, images):
+    """Prepare one choice, including both page-specific quads for a split."""
+    ranges = mapping.destination_ranges(doc, match.start, match.end, source)
+    found, pieces = [], []
+    for i, (start, end) in enumerate(ranges):
+        p, rects = mapping.geometry(start, end)
+        if mapping.coverage(p, rects) != (start, end):
+            raise ValueError("A new mark would also cover adjacent text")
+        key = start, end, row["kind"], "" if i else row["comment"]
+        found.append(existing.get(key))
+        piece = {
+            "page": p + 1,
+            "span": [start, end],
+            "quote": mapping.snippet(start, end),
+        }
+        if images and not any(found):
+            piece["image"] = preview(doc[p], rects)
+        pieces.append(piece)
+    if any(found) and not all(found):
+        raise ValueError("Part of this two-page mark is already present")
+    item = pieces[0]
+    if len(pieces) > 1:
+        first, second = pieces
+        left, right = first["quote"], second["quote"]
+        left[2] = right[0] = ""
+        separator = "" if east_asian(left[1][-1]) and east_asian(right[1][0]) else " "
+        item = {
+            "page": first["page"],
+            "span": [match.start, match.end],
+            "parts": pieces,
+            "footer": mapping.text[ranges[0][1] : ranges[1][0]],
+            "quote": [left[0], left[1] + separator + right[1], right[2]],
+        }
+    item.update(
+        exact=match.exact, left=round(match.left, 3), right=round(match.right, 3)
+    )
+    differences = contrast(row["quote"], item["quote"])
+    if differences:
+        item["changes"] = differences
+    return item, found[0]
+
+
 def analyze(old_doc, new_doc, images=True):
     index_inline_marks(old_doc)
     index_inline_marks(new_doc)
@@ -270,39 +319,27 @@ def analyze(old_doc, new_doc, images=True):
             row["reason"] = reason
             for index, c in enumerate(candidates):
                 try:
-                    p, rects = new.geometry(c.start, c.end)
-                    if new.coverage(p, rects) != (c.start, c.end):
-                        raise ValueError("A new mark would also cover adjacent text")
+                    item, already = destination(
+                        new_doc, new, c, old.text[a:b], row, existing, images
+                    )
                 except ValueError as err:
                     if index == 0:
                         row["reason"] = str(err)
                     continue
-                already = existing.get((c.start, c.end, kind, row["comment"]))
                 if already:
                     if index == 0:
                         row["reason"] = "Matching annotation already present"
                         row["status"] = "existing"
-                        matched[ann.xref] = (p, already)
+                        matched[ann.xref] = (item["page"] - 1, already)
                         break
                     continue
-                item = {
-                    "page": p + 1,
-                    "span": [c.start, c.end],
-                    "quote": new.snippet(c.start, c.end),
-                    "exact": c.exact,
-                    "left": round(c.left, 3),
-                    "right": round(c.right, 3),
-                }
-                if images:
-                    item["image"] = preview(new_doc[p], rects)
-                differences = contrast(row["quote"], item["quote"])
-                if differences:
-                    item["changes"] = differences
                 row["options"].append(item)
             if not row["options"]:
                 continue
             top = row["options"][0]
             row["status"] = "review"
+            if "parts" in top:
+                row["reason"] = "Check both pages before splitting this mark"
             if row["reason"] == AUTO:
                 row["reason"] = wording_check(row["quote"], top["quote"])
             if row["reason"] == AUTO:
@@ -324,11 +361,16 @@ def analyze(old_doc, new_doc, images=True):
 
 
 def plan_key(old_hash, new_hash, items):
+    def ranges(option):
+        if "parts" in option:
+            return [part["span"] for part in option["parts"]]
+        return option["span"]
+
     manifest = [
         PLAN_VERSION,
         old_hash,
         new_hash,
-        [[r["xref"], r["status"], [m["span"] for m in r["options"]]] for r in items],
+        [[r["xref"], r["status"], [ranges(m) for m in r["options"]]] for r in items],
     ]
     return digest(json.dumps(manifest, separators=(",", ":")).encode())
 
@@ -468,26 +510,30 @@ def render_pdf(old_doc, new_doc, items, mapping, choices):
             continue
         choice = choices[row["id"]]
         dest = row["options"][choice] if type(choice) is int else choice
-        p, rects = mapping.geometry(*dest["span"])
         source_page = old_doc[row["page"] - 1]
         source = source_page.load_annot(row["xref"])
-        target_page = new_doc[p]
-        result = copy_mark(target_page, source, rects)
-        added.append((p, result.xref, row["kind"], dest["span"]))
-        if row.get("replies"):
-            if p not in positions:
-                positions[p] = NotePositions(target_page)
-            copy_replies(target_page, result, row["replies"], positions[p])
-            threads.append((p, result.xref, row["replies"]))
+        for i, part in enumerate(dest.get("parts", [dest])):
+            p, rects = mapping.geometry(*part["span"])
+            target_page = new_doc[p]
+            result = copy_mark(target_page, source, rects, continuation=bool(i))
+            comment = "" if i else row["comment"]
+            added.append((p, result.xref, row["kind"], part["span"], comment))
+            if not i and row.get("replies"):
+                if p not in positions:
+                    positions[p] = NotePositions(target_page)
+                copy_replies(target_page, result, row["replies"], positions[p])
+                threads.append((p, result.xref, row["replies"]))
     content = new_doc.tobytes(deflate=True)
     with pdf.open(stream=content, filetype="pdf") as check:
-        for page_idx, xref, kind, span in added:
+        for page_idx, xref, kind, span, comment in added:
             pg = check[page_idx]
             a = pg.load_annot(xref)
             if a.type[1] != kind or list(mapping.locate(page_idx, a.vertices)) != span:
                 raise ValueError(
                     "Output geometry could not be verified. No file written."
                 )
+            if a.info.get("content", "") != comment:
+                raise ValueError("Output comment changed. No file written.")
         by_page = {}
         for page_idx, xref, replies in threads:
             if page_idx not in by_page:
@@ -520,6 +566,13 @@ def run(old_path, new_path, out, *, apply=False, decisions=None, images=True):
             choices = checked_choices(decisions, key, items, mapping, new_doc)
             content = render_pdf(old_doc, new_doc, items, mapping, choices)
             counts["written"] = len(choices)
+            continuations = sum(
+                "parts" in r["options"][choices[r["id"]]]
+                for r in items
+                if type(choices.get(r["id"])) is int
+            )
+            if continuations:
+                counts["continuations"] = continuations
             replies = sum(
                 len(row.get("replies", [])) for row in items if row["id"] in choices
             )
@@ -557,10 +610,16 @@ def main():
     sp = sub.add_parser("demo", help="Generate sample inputs and an offline review")
     sp.add_argument("folder", type=Path)
     sp.add_argument("--zh", action="store_true", help="Use the Chinese library guide")
-    sp.add_argument(
+    sample = sp.add_mutually_exclusive_group()
+    sample.add_argument(
         "--discussion",
         action="store_true",
         help="Include three linked replies in the sample",
+    )
+    sample.add_argument(
+        "--page-break",
+        action="store_true",
+        help="Review a sentence split over two pages",
     )
     args = parser.parse_args()
     try:
@@ -568,7 +627,10 @@ def main():
             from demo import create_demo
 
             old, new = create_demo(
-                args.folder, chinese=args.zh, discussion=args.discussion
+                args.folder,
+                chinese=args.zh,
+                discussion=args.discussion,
+                page_break=args.page_break,
             )
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)

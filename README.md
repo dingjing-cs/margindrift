@@ -99,6 +99,14 @@ Open the generated `review.html` or load its two PDFs in the studio. The first h
 
 Group relationships, review states, hidden replies, rich formatting and detached replies are outside this feature. If the same parent is already in the revision, the tool does not merge different discussions. Unmatched replies stay in the queue. Keep both originals and the review files private, including the omitted-notes list.
 
+## When a sentence moves onto two pages
+
+Try `python margindrift.py demo --page-break page-turn`. The first edition has one highlight and a reply. The new page number falls in the middle of that sentence. The review shows both passages and the skipped number. Check the two excerpts before selecting the location.
+
+MarginDrift can propose two adjacent pages if each part has at least three normalized characters and the pieces together recover the original text. It can skip one isolated physical page number on the last extracted line in the bottom tenth of the first page. The match still depends on finding a candidate in the first place. A split always requires approval. One decision writes two marks with the comment and replies attached only to the first. The CLI counts the decision in `written` and the second mark in `continuations`. If only one half is already present, inspect the original files before adding anything manually.
+
+See the [worked example from two paper versions](EVIDENCE.md) and a comparison using passages chosen by people answering questions about papers.
+
 ## What gets copied
 
 - **Ready** requires exact normalized text, sufficiently strong context on both sides, and a clear lead over competing occurrences. Matching backwards must also identify the original passage. Ready items are preselected. The percentages measure text similarity.
@@ -110,7 +118,7 @@ Group relationships, review states, hidden replies, rich formatting and detached
 
 If all you need is a cover page, adding it to a copy of the marked original can preserve more annotations. In our [independent reader check](MARKUP.md), that worked for all 31 marks. Reconstructing them on a separate, clean copy produced 21 preselected moves and eight proposals requiring review. Two marks had no proposal.
 
-This is a text-based tool for horizontal, selectable PDF text. It cannot reconstruct missing text from scans, transfer drawings or standalone sticky notes, or infer the intended meaning of a rewritten passage. Non-contiguous selections and destinations crossing a page break require manual work. Unusual reading order, extraction errors, line-end hyphens and repeated tables can cause missed or incorrect matches. Signed or password-protected files should be exported as ordinary working copies first.
+This is a text-based tool for horizontal, selectable PDF text. It cannot reconstruct missing text from scans, transfer drawings or standalone sticky notes, or infer the intended meaning of a rewritten passage. Non-contiguous source selections, longer page spans and arbitrary running headers require manual work. Unusual reading order, extraction errors, line-end hyphens and repeated tables can cause missed or incorrect matches. Signed or password-protected files should be exported as ordinary working copies first.
 
 ## Why compare context?
 

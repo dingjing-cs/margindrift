@@ -183,6 +183,37 @@ class TextMap:
             rects.append(box)
         return page, rects
 
+    def destination_ranges(self, doc, start, end, source):
+        """Allow a single page break when both pieces recover the old text.
+
+        The only removable material is a separate physical page number in
+        the bottom margin. This is a proposal for review, never a default.
+        """
+        page = self.glyphs[start].page
+        last = self.glyphs[end - 1].page
+        if last == page:
+            return [[start, end]]
+        stop = self.starts[page + 1]
+        cut = stop
+        error = "Selection crosses a page break"
+        if last != page + 1:
+            raise ValueError(error)
+        if self.text[start:end] != source:
+            label = str(page + 1)
+            cut -= len(label)
+            if (
+                cut <= start
+                or self.text[cut:stop] != label
+                or self.glyphs[cut - 1].line == self.glyphs[cut].line
+                or self.glyphs[cut].line != self.glyphs[stop - 1].line
+                or self.glyphs[cut].box[1] < 0.90 * doc[page].cropbox.height
+                or self.text[start:cut] + self.text[stop:end] != source
+            ):
+                raise ValueError(error)
+        if min(cut - start, end - stop) < 3:
+            raise ValueError(error)
+        return [[start, cut], [stop, end]]
+
     def locate(self, page_no, vertices):
         if not vertices or len(vertices) % 4:
             raise ValueError("Missing markup quads")
@@ -268,12 +299,12 @@ class TextMap:
         return [self.read(left, a), self.read(a, b), self.read(b, right)]
 
 
-def copy_mark(page, source, rectangles):
+def copy_mark(page, source, rectangles, *, continuation=False):
     method = getattr(page, SUPPORTED[source.type[1]])
     result = method(quads=[r.quad for r in rectangles])
     info = source.info
     result.set_info(
-        content=info.get("content", ""),
+        content="" if continuation else info.get("content", ""),
         title=info.get("title", ""),
         subject=info.get("subject", ""),
         creationDate=info.get("creationDate", ""),

@@ -65,6 +65,7 @@ figure img{display:block;width:100%;height:auto}
 figure i{position:absolute;background:#ffe961b5;mix-blend-mode:multiply;pointer-events:none}
 blockquote{margin:12px 0;font:18px/1.6 Cambria,Georgia,serif;color:#425454;overflow-wrap:anywhere}
 mark{color:var(--ink);background:#fff1a2;padding:1px 0}
+.splitNotice{background:#fff5dd;padding:10px 14px;border-left:3px solid var(--amber);font-size:14px;line-height:1.6}
 .reason{font-size:15px;color:var(--mute);margin-top:6px}
 #changes{display:grid;gap:6px;margin-top:12px}
 #changes:empty{display:none}
@@ -200,6 +201,11 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 let chinese = navigator.language.toLowerCase().startsWith("zh");
 const t = (en, zh) => (chinese ? zh : en);
 const pageName = (n) => t("Page " + n, "第 " + n + " 页");
+function pagesOf(o) {
+  if (!o.parts) return pageName(o.page);
+  const range = o.parts.map((p) => p.page).join("–");
+  return t("Pages " + range, "第 " + range + " 页");
+}
 const translation = {
   "One markup rectangle overlaps multiple text lines": "同一个批注区域覆盖了多行文字，无法准确分离",
   "A new mark would also cover adjacent text": "新批注会同时覆盖相邻文字",
@@ -210,6 +216,8 @@ const translation = {
   StrikeOut: "删除线",
   "Invalid text range": "文字范围无效",
   "Selection crosses a page break": "选区跨页",
+  "Check both pages before splitting this mark": "原选区在修订版中跨页，请核对两段文字",
+  "Part of this two-page mark is already present": "修订版已有其中一段批注，请手动检查另一页",
   "Non-horizontal text": "不支持倾斜或竖排文字",
   "Unmapped character in PDF": "存在无法识别的字符",
   "Selection splits a ligature": "选区切开了连字",
@@ -351,6 +359,8 @@ function start(data, exportPdf, back, search) {
   const manual = new Set();
   const selectedReplies = () =>
     data.items.reduce((n, r) => n + (choices.has(r.id) ? r.replies?.length || 0 : 0), 0);
+  const selectedContinuations = () =>
+    data.items.filter((r) => r.options[choices.get(r.id)]?.parts).length;
   const replyLabel = (reply, i) => {
     const author = reply.title || t("Unknown author", "未署名");
     return (
@@ -406,7 +416,7 @@ function start(data, exportPdf, back, search) {
   function excerpt(target, row) {
     const box = $(target);
     box.replaceChildren();
-    $(target + "page").textContent = row ? pageName(row.page) : "";
+    $(target + "page").textContent = row ? pagesOf(row) : "";
     if (!row) {
       const msg =
         shown[current].status === "existing"
@@ -420,6 +430,34 @@ function start(data, exportPdf, back, search) {
       box.append(p);
       return;
     }
+    if (row.parts) {
+      const skipped = row.footer
+        ? t(
+            "Skipped possible page number “" + row.footer + "”. ",
+            "已跳过疑似页码「" + row.footer + "」。",
+          )
+        : "";
+      box.append(
+        node(
+          "p",
+          skipped +
+            t(
+              "This will add two marks. Only the first will carry the comment and replies.",
+              "将分两页添加批注，原评论和回复只保留在第一段。",
+            ),
+          "splitNotice",
+        ),
+      );
+      for (const piece of row.parts) {
+        box.append(node("strong", pageName(piece.page), "page"));
+        drawPassage(box, piece);
+      }
+      return;
+    }
+    drawPassage(box, row);
+    describePassage(target, box, row);
+  }
+  function drawPassage(box, row) {
     if (row.image) {
       const fig = node("figure");
       const img = node("img");
@@ -448,6 +486,8 @@ function start(data, exportPdf, back, search) {
       r ? sep(selected, r) + r + "…" : "",
     );
     box.append(q);
+  }
+  function describePassage(target, box, row) {
     if (row.gap) {
       box.append(
         node(
@@ -542,6 +582,12 @@ function start(data, exportPdf, back, search) {
       choices.size + " of " + data.items.length + " selected",
       "已选 " + choices.size + " / " + data.items.length + " 条",
     );
+    const continuations = selectedContinuations();
+    if (continuations)
+      $("meter").textContent += t(
+        " · additional marks " + continuations,
+        " · 跨页另加 " + continuations + " 条",
+      );
     const replies = selectedReplies();
     if (replies) $("meter").textContent += t(" + " + replies + " replies", " + " + replies + " 条回复");
     $("save").disabled = !!exportPdf && !choices.size;
@@ -642,7 +688,7 @@ function start(data, exportPdf, back, search) {
           o.manual
             ? (chosen === i ? t("Manual selection · ", "手动已选 · ") : t("Preview · ", "手动预览 · ")) +
                 pageName(o.page)
-            : t("Option " + (i + 1) + " · p. " + o.page, "位置 " + (i + 1) + " · " + pageName(o.page)),
+            : t("Option " + (i + 1) + " · ", "位置 " + (i + 1) + " · ") + pagesOf(o),
         );
         tab.setAttribute("aria-pressed", String(i === candidate));
         tab.onclick = () => {
@@ -657,8 +703,8 @@ function start(data, exportPdf, back, search) {
         : typeof chosen === "string"
           ? t("Manual selection · ", "手动已选 · ") + pageName(placed.get(r.id).page)
           : t(
-              "Selected · option " + (chosen + 1) + " on page " + r.options[chosen].page,
-              "已选位置 " + (chosen + 1) + " · " + pageName(r.options[chosen].page),
+              "Selected · option " + (chosen + 1) + " on " + pagesOf(r.options[chosen]).toLowerCase(),
+              "已选位置 " + (chosen + 1) + " · " + pagesOf(r.options[chosen]),
             );
     $("choose").disabled = chosen === candidate || !visible;
     $("skip").disabled = chosen === undefined && (!r.options.length || manual.has(r.id));
@@ -900,9 +946,10 @@ function start(data, exportPdf, back, search) {
       try {
         await exportPdf(body);
         changed = false;
+        const added = choices.size + selectedContinuations();
         $("feedback").textContent = t(
-          "Downloading a new PDF with " + choices.size + " added annotations.",
-          "已请求下载新 PDF，新增 " + choices.size + " 条批注。",
+          "Downloading a new PDF with " + added + " added annotations.",
+          "已请求下载新 PDF，新增 " + added + " 条批注。",
         );
         const extra = selectedReplies();
         if (extra)

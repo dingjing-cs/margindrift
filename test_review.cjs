@@ -93,6 +93,33 @@ function run({ studio = false, confirm = () => true, language = "en", search, mo
   return { ui: fields, downloads, load, submissions, parse: (raw) => env.restoreChoices(raw, data) };
 }
 
+test("two page crops require one explicit decision and report two new marks", async () => {
+  const split = row("1", "review", 1);
+  Object.assign(split.options[0], {
+    page: 7,
+    footer: "7",
+    parts: [
+      { page: 7, quote: ["before", "first half", ""] },
+      { page: 8, quote: ["", "second half", "after"] },
+    ],
+  });
+  const model = { ...data, items: [split] };
+  const { ui, submissions } = run({ studio: true, model });
+  assert.equal(ui.save.disabled, true);
+  assert.equal(ui.dstpage.textContent, "Pages 7–8");
+  assert.match(ui.dst.children[0].textContent, /page number “7”/);
+  assert.equal(ui.dst.children[2].children[1].textContent, "first half");
+  assert.equal(ui.dst.children[4].children[1].textContent, "second half");
+  ui.choose.onclick();
+  assert.match(ui.meter.textContent, /additional marks 1/);
+  assert.match(ui.selection.textContent, /on pages 7–8/);
+  await ui.save.onclick();
+  assert.match(ui.feedback.textContent, /2 added annotations/);
+  assert.deepEqual(submissions[0].choices, { 1: 0 });
+  const zh = run({ language: "zh-CN", model }).ui;
+  assert.match(zh.dst.children[0].textContent, /疑似页码「7」/);
+});
+
 test("a decision made in a portable review can resume in Studio", async () => {
   const { ui, downloads } = run();
   assert.equal(ui.checkpoint.hidden, true);
