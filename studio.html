@@ -65,6 +65,7 @@ body:has(#launch:not([hidden])) > header :is(#meter,#save){display:none}
     <label><input id="lite" type="checkbox"><span data-zh="仅显示文字，省略页面截图">Text only, without page previews</span></label>
     <button id="library" data-zh="中文示例 · 图书馆">Chinese library guide</button>
     <button id="sample" data-zh="英文示例 · 观测站">Try the example</button>
+    <button id="ferry" data-zh="改写句 · 夜航">Rewritten sentence</button>
     <button id="compare" data-zh="开始比对" class="primary" disabled>Compare PDFs</button>
   </div>
   <p id="activity" role="status"></p>
@@ -110,7 +111,7 @@ document.addEventListener("DOMContentLoaded", () => {
         "请使用 studio.py 在终端显示的专用链接打开工作台。",
       ),
     );
-    byId("pair").disabled = byId("library").disabled = byId("sample").disabled = true;
+    byId("pair").disabled = byId("library").disabled = byId("sample").disabled = byId("ferry").disabled = true;
     return;
   }
   function busy(value) {
@@ -118,6 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
       byId("lite").disabled =
       byId("library").disabled =
       byId("sample").disabled =
+      byId("ferry").disabled =
       byId("language").disabled =
         value;
     byId("compare").disabled = value || !pair.every(Boolean);
@@ -176,6 +178,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const errors = {
         "Choose a valid revision page.": "页码超出修订版范围，请重新输入。",
         "Enter 1 to 300 characters from the revision.": "请输入修订版中的 1 至 300 个字符。",
+        "Select 32 to 300 characters to search for a rewrite.": "查找改写句需要原选区长度在 32 至 300 个字符之间。",
         "Manual location no longer matches the revision.": "手动位置与修订版不一致，当前选择未变。",
         "Unsupported manual location.": "手动位置不可用或已有相同批注。",
         "These decisions belong to different inputs or a different plan.": "文件或迁移方案已变化，请重新比对。",
@@ -215,8 +218,12 @@ document.addEventListener("DOMContentLoaded", () => {
       "正在定位批注并比对前后文…",
     );
     try {
-      const suffix = sample === "zh" ? "-zh.pdf" : ".pdf";
-      const files = sample ? await Promise.all([demo("notes" + suffix), demo("revision" + suffix)]) : pair.slice();
+      const ferry = sample === "ferry";
+      const prefix = ferry ? "ferry-" : "";
+      const suffix = sample === "zh" || (ferry && chinese) ? "-zh.pdf" : ".pdf";
+      const files = sample
+        ? await Promise.all(["notes", "revision"].map((kind) => demo(prefix + kind + suffix)))
+        : pair.slice();
       const response = await request(files, byId("lite").checked ? "/text" : "/plan");
       const plan = await response.json();
       plan.old = files[0].name;
@@ -240,7 +247,11 @@ document.addEventListener("DOMContentLoaded", () => {
       byId("language").disabled = false;
       byId("launch").hidden = true;
       window.scrollTo(0, 0);
-      byId("filter").focus({ preventScroll: true });
+      if (ferry && !byId("rewriting").hidden) {
+        byId("finder").open = true;
+        byId("rewrite").focus({ preventScroll: true });
+        byId("rewrite").scrollIntoView({ block: "nearest" });
+      } else byId("filter").focus({ preventScroll: true });
     } catch (err) {
       error(err.message);
       busy(false);
@@ -248,6 +259,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   byId("sample").onclick = () => compare("en");
   byId("library").onclick = () => compare("zh");
+  byId("ferry").onclick = () => compare("ferry");
   byId("compare").onclick = () => compare(false);
 });
 </script>

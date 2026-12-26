@@ -14,13 +14,14 @@ from pathlib import Path
 import pymupdf as pdf
 
 if __package__:
-    from . import anchors, pdfmarks, replies
+    from . import anchors, pdfmarks, replies, rewrites
 else:
     import anchors
     import pdfmarks
     import replies
+    import rewrites
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 PLAN_VERSION = "0.1.0"  # Bump only when plans become incompatible.
 AUTO = "Exact text and distinct context"
 
@@ -289,11 +290,21 @@ def show_labels(row, old, new):
             option["label"] = value
 
 
-def analyze(old_doc, new_doc, images=True, *, deferred=False, focus=None, zotero=False):
+def analyze(
+    old_doc,
+    new_doc,
+    images=True,
+    *,
+    deferred=False,
+    focus=None,
+    zotero=False,
+    source_map=None,
+):
     """Only manual search can use a focused row. It omits cross-row checks."""
     pdfmarks.index_inline_marks(old_doc)
     pdfmarks.index_inline_marks(new_doc)
-    old, new = pdfmarks.TextMap(old_doc), pdfmarks.TextMap(new_doc)
+    old = source_map if source_map is not None else pdfmarks.TextMap(old_doc)
+    new = pdfmarks.TextMap(new_doc)
     if not new.text:
         raise ValueError("The destination has no selectable text. Run OCR first.")
     items = []
@@ -482,6 +493,27 @@ def manual_option(row, key, mapping, doc, existing, start, end, images):
     if images:
         option["image"] = preview(doc[page], boxes)
     return option
+
+
+def find_rewrites(
+    row, key, engine: rewrites.SentenceSearch, doc, images=False, *, existing=None
+):
+    """Return manual previews only. A reader must select a verified range."""
+    if "span" not in row or row["status"] == "existing":
+        raise ValueError("Unsupported manual location.")
+    mapping = engine.new
+    if existing is None:
+        existing = existing_marks(doc, mapping)
+    hits = []
+    skipped = 0
+    for (a, b), method in engine.candidates(*row["span"]):
+        try:
+            item = manual_option(row, key, mapping, doc, existing, a, b, images)
+        except ValueError:
+            skipped += 1
+            continue
+        hits.append({**item, "method": method})
+    return {"hits": hits, "skipped": skipped, "sentenceOnly": engine.project is None}
 
 
 def find_targets(row, key, mapping, doc, query, page=None, images=False):
@@ -746,6 +778,11 @@ def main():
     )
     sample = sp.add_mutually_exclusive_group()
     sample.add_argument(
+        "--ferry",
+        action="store_true",
+        help="Find a rewritten sentence in the local studio",
+    )
+    sample.add_argument(
         "--exhibition",
         action="store_true",
         help="Review a copied paragraph and an updated instruction",
@@ -786,6 +823,7 @@ def main():
                 page_break=args.page_break,
                 birdwalk=args.birdwalk,
                 exhibition=args.exhibition,
+                ferry=args.ferry,
             )
             args.out = args.folder / "review.html"
             counts = run(old, new, args.out)

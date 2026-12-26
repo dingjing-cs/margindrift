@@ -90,11 +90,13 @@ def process(body, action):
         analyze,
         deferred_clips,
         digest,
+        find_rewrites,
         find_targets,
         open_pdf,
         pdfmarks,
         plan_key,
         render_pdf,
+        rewrites,
         validate_choices,
     )
 
@@ -134,6 +136,12 @@ def process(body, action):
                 raise ValueError(
                     "These decisions belong to different inputs or a different plan."
                 )
+        rewrite = (
+            action == "/find"
+            and isinstance(decisions, dict)
+            and decisions.get("rewrite") is True
+        )
+        source_map = pdfmarks.TextMap(src) if rewrite else None
         items, mapping = analyze(
             src,
             dst,
@@ -141,6 +149,7 @@ def process(body, action):
             deferred=action == "/plan" and lazy,
             focus=focus,
             zotero=action in ("/plan", "/text"),
+            source_map=source_map,
         )
         if focus is None:
             key = plan_key(*hashes, items)
@@ -155,15 +164,26 @@ def process(body, action):
                 row = next((r for r in items if r["id"] == decisions.get("id")), None)
                 if row is None:
                     raise ValueError("Unsupported manual location.")
-                result = find_targets(
-                    row,
-                    key,
-                    mapping,
-                    dst,
-                    decisions.get("query"),
-                    decisions.get("page"),
-                    images,
-                )
+                if rewrite:
+                    if "query" in decisions or "page" in decisions:
+                        raise ValueError("Choose one search mode.")
+                    result = find_rewrites(
+                        row,
+                        key,
+                        rewrites.SentenceSearch(source_map, mapping),
+                        dst,
+                        images,
+                    )
+                else:
+                    result = find_targets(
+                        row,
+                        key,
+                        mapping,
+                        dst,
+                        decisions.get("query"),
+                        decisions.get("page"),
+                        images,
+                    )
                 if show and lazy:
                     for hit in result["hits"]:
                         deferred_clips(mapping, hit)
@@ -253,6 +273,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, "Invalid host or origin.")
         if self.path == "/":
             return self.send(200, home(), "text/html; charset=utf-8")
+        if self.path in self.server.ferry:
+            return self.send(200, self.server.ferry[self.path], "application/pdf")
         if self.path in SAMPLES:
             return self.send(
                 200, (ROOT / self.path[1:]).read_bytes(), "application/pdf"
@@ -321,7 +343,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve():
+    if __package__:
+        from .demo import ferry_sheet
+    else:
+        from demo import ferry_sheet
+
+    # Generate the four fictional sheets once, before serving concurrent requests.
+    samples = {
+        f"/ferry-{kind}{suffix}.pdf": ferry_sheet(kind == "revision", bool(suffix))
+        for kind in ("notes", "revision")
+        for suffix in ("", "-zh")
+    }
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.ferry = samples
     server.key = secrets.token_urlsafe(24)
     server.busy = threading.Lock()
     return server

@@ -33,7 +33,7 @@ def check():
     )
     with tempfile.TemporaryDirectory(prefix="批注 空间 ") as work:
         root = Path(work)
-        for name in ("anchors", "pdfmarks", "studio", "replies", "demo"):
+        for name in ("anchors", "pdfmarks", "studio", "replies", "demo", "rewrites"):
             (root / (name + ".py")).write_text(
                 "raise RuntimeError('should not import from cwd')", encoding="utf8"
             )
@@ -71,6 +71,10 @@ def check():
             )[0]
 
         run("demo", "--birdwalk", "birdwalk")
+        run("demo", "--ferry", "ferry")
+        assert (
+            review(root / "ferry" / "review.html")["items"][0]["status"] == "unresolved"
+        )
         run("demo", "--zh", "--exhibition", "exhibition")
         gallery = root / "exhibition"
         show = review(gallery / "review.html")
@@ -183,6 +187,13 @@ def check_studio(server):
         with pdf.open(stream=response, filetype="pdf") as result:
             assert sum(1 for p in result for mark in p.annots()) == len(choices)
         print("Studio", n, len(choices), "OK", flush=True)
+        x, y = [request(f"/ferry-{kind}{suffix}.pdf") for kind in ("notes", "revision")]
+        ferry = struct.pack(">II", len(x), len(y)) + x + y
+        plan = json.loads(request("/text", ferry))
+        assert plan["items"][0]["status"] == "unresolved"
+        payload = {"plan": plan["plan"], "id": "1", "rewrite": True}
+        result = json.loads(request("/find", ferry + json.dumps(payload).encode()))
+        assert len(result["hits"]) == 1 and "manual" in result["hits"][0]
 
 
 if __name__ == "__main__":

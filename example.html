@@ -111,6 +111,9 @@ mark{color:var(--ink);background:#fff1a2;padding:1px 0}
 #hits{max-height:235px;overflow:auto;display:grid;gap:6px}
 #hits button{text-align:left;font-weight:400;overflow-wrap:anywhere}
 #hits strong{color:var(--pine);margin-right:12px}
+#rewriting{margin-top:12px}
+#rewrite{background:#e4efee;color:var(--pine);border-color:#b3d0c9;margin:0 8px 8px 0}
+#rewrite:hover{background:#cde6e2}
 #empty{padding:48px 15%;text-align:center}
 #empty h2{margin-bottom:12px}
 #empty button{margin-top:18px}
@@ -218,6 +221,10 @@ article{padding:12px 19px}h1{font-size:23px;margin:4px 0 8px}.note{padding:6px 1
       </div>
       <details id="finder" hidden>
         <summary data-zh="在修订版中手动查找位置">Find another location in the revision</summary>
+        <div id="rewriting" hidden>
+          <button type="button" id="rewrite" data-zh="查找改写句">Find a rewritten sentence</button>
+          <span class="small" data-zh="用原选区搜索整个新版。请核对句子范围和含义。">Search the whole revision using the original highlight. Check the boundaries and meaning.</span>
+        </div>
         <div class="fields">
           <label><span data-zh="要标注的新版原文">Exact passage to mark</span>
             <input id="query" type="search" maxlength="1000" autocomplete="off" spellcheck="false">
@@ -957,6 +964,8 @@ function start(data, exportPdf, back, search) {
     $("card").hidden = $("actions").hidden = !r;
     if (!r) return;
     $("finder").hidden = !search || !r.span || r.status === "existing";
+    const length = r.span ? r.span[1] - r.span[0] : 0;
+    $("rewriting").hidden = $("finder").hidden || length < 32 || length > 300;
     $("counter").textContent = current + 1 + " / " + shown.length;
     $("prev").disabled = current === 0;
     $("next").disabled = current === shown.length - 1;
@@ -1152,22 +1161,24 @@ function start(data, exportPdf, back, search) {
       $("find").click();
     }
   };
-  $("find").onclick = async () => {
+  $("find").onclick = () => searchFor(false);
+  $("rewrite").onclick = () => searchFor(true);
+  async function searchFor(rewrite) {
     const row = shown[current];
-    if (!search || $("finder").hidden || !row) return;
+    if (!search || $("finder").hidden || !row || (rewrite && $("rewriting").hidden)) return;
     const status = $("findStatus"),
       hits = $("hits");
     const query = $("query").value.trim();
     const page = $("findPage").value;
     hits.replaceChildren();
-    if (!query) {
+    if (!rewrite && !query) {
       status.textContent = t(
         "Enter the passage as it appears in the revision.",
         "请输入修订版中的原文。",
       );
       return;
     }
-    if (!$("findPage").checkValidity()) {
+    if (!rewrite && !$("findPage").checkValidity()) {
       status.textContent = t("Choose a valid page number.", "请输入有效的页码。");
       return;
     }
@@ -1177,15 +1188,19 @@ function start(data, exportPdf, back, search) {
       const result = await search("/find", {
         id: row.id,
         lookup: row.lookup,
-        query,
-        page: page ? Number(page) : null,
+        ...(rewrite ? { rewrite: true } : { query, page: page ? Number(page) : null }),
       });
       if (row !== shown[current]) return;
       for (const hit of result.hits) {
         const btn = node("button");
         const [left, passage, right] = hit.quote;
+        const methods = {
+          sentence: t("Similar sentence", "相似句"),
+          diff: t("Word alignment", "全文词对齐"),
+          both: t("Both methods agree", "两种方法一致"),
+        };
         btn.append(
-          node("strong", pageName(hit.page)),
+          node("strong", pageName(hit.page) + (hit.method ? " · " + methods[hit.method] : "")),
           left ? "…" + left.slice(-32) : "",
           node("mark", passage),
           right ? right.slice(0, 32) + "…" : "",
@@ -1200,7 +1215,11 @@ function start(data, exportPdf, back, search) {
         };
         hits.append(btn);
       }
-      status.textContent = result.more
+      status.textContent = rewrite
+        ? result.hits.length
+          ? t("Preview before choosing. A match can cover the wrong passage.", "点击预览，核对是否为目标句。相似的句子也可能出现在别处。")
+          : t("No rewrite found. Search for exact words below.", "未找到可用的改写句。请用新版原文查找。")
+        : result.more
         ? t(
             "Showing the first matches. Add words or enter a page number to narrow the search.",
             "仅显示部分结果。请输入更长的原文或指定页码。",
@@ -1211,6 +1230,8 @@ function start(data, exportPdf, back, search) {
               "No usable matches. Try a shorter phrase from one page.",
               "未找到可用位置。请试试同一页中的较短片段。",
             );
+      if (result.sentenceOnly)
+        status.textContent += t(" Word alignment skipped for length.", " 文档较长，已略过全文词对齐。");
       if (result.skipped)
         status.textContent += t(
           " Existing marks or unsupported ranges were skipped.",
@@ -1221,7 +1242,7 @@ function start(data, exportPdf, back, search) {
     } finally {
       reviewing(false);
     }
-  };
+  }
   $("filter").onchange = filter;
   $("narrow").oninput = filter;
   $("unchecked").onclick = () => {

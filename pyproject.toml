@@ -28,7 +28,7 @@ pattern = '^VERSION = "(?P<version>[^"]+)"'
 only-include = [
     "pyproject.toml", "README.md", "LICENSE", "requirements.txt", "GUIDE.zh-CN.md",
     "__main__.py", "check_install.py",
-    "anchors.py", "demo.py", "margindrift.py", "pdfmarks.py", "replies.py", "studio.py",
+    "anchors.py", "demo.py", "margindrift.py", "pdfmarks.py", "replies.py", "rewrites.py", "studio.py",
     "review.html", "studio.html", "notes.pdf", "notes-zh.pdf", "revision.pdf", "revision-zh.pdf",
 ]
 
@@ -42,6 +42,7 @@ bypass-selection = true
 "demo.py" = "margindrift/demo.py"
 "pdfmarks.py" = "margindrift/pdfmarks.py"
 "replies.py" = "margindrift/replies.py"
+"rewrites.py" = "margindrift/rewrites.py"
 "studio.py" = "margindrift/studio.py"
 "review.html" = "margindrift/review.html"
 "studio.html" = "margindrift/studio.html"

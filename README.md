@@ -52,6 +52,18 @@ python studio.py
 
 The **Chinese library guide** sample has six notes. Two reservations move with their sections. The loan extension changes from seven to fourteen days. A photo rule gains a negation. One desk becomes a self-service terminal. A paper receipt requirement disappears from one section but still appears in another. The review shows the point where the surrounding phrases meet, keeping the deleted note out of the export. You can also generate this sample with `python margindrift.py demo --zh library-sample`.
 
+### Find a rewritten sentence
+
+Click **Rewritten sentence** in the studio. Your old note says to take the southbound bus and arrive 15 minutes early. The highlighted sentence and both of its neighbors have changed. The regular comparison leaves it unresolved.
+
+1. Click **Find a rewritten sentence**, then open the result. Compare the old and new pier and boarding time.
+2. Check the entire highlighted range. Click **Use this location** and add a revision note about the north pier and the new 30-minute requirement. The old note stays intact.
+3. Save a new PDF. If the suggestion had been wrong, you could have typed the exact revised words or left the mark out.
+
+For other documents, expand **Find another location in the revision** on a 32–300 character selection (excluding spaces). This optional search tries sentence similarity and full-document word alignment. It can miss abbreviations, give a partial match or land in the wrong section. The location is always your choice. In [a small check on revised papers](SENTENCES.md), the simple similarity script alone found 59 of 103 reference spans. The regular options plus both searches included 76. These counts measure available choices, not reader decisions.
+
+To keep the sample PDFs, run `margindrift demo --ferry crossing`. Load the two PDFs into the studio for manual search. The standalone HTML only shows the initial plan.
+
 ### Same highlight, different instructions
 
 A comment says to meet on Saturday. The highlighted words “guided walk” survive, but the next line now says Sunday. A location match alone cannot tell you if that comment is still useful.

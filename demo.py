@@ -559,6 +559,86 @@ def exhibition_sheet(new, zh):
         return doc.tobytes(deflate=True, no_new_id=True)
 
 
+def ferry_sheet(new, zh):
+    """The marked sentence was edited and both of its neighbors were replaced."""
+    navy, sky = (0.08, 0.17, 0.32), (0.58, 0.87, 0.96)
+    if zh:
+        title = "白鹭湾夜航"
+        intro = "本月夜航改用新的候船区。" if new else "请在出发前一天确认行程。"
+        focus = (
+            [
+                "参加周末夜航的乘客，请在开船前三十分钟到北岸服务台",
+                "出示手机上的电子船票，领取登船牌。",
+            ]
+            if new
+            else [
+                "参加周末夜航的乘客，请在开船前十分钟到南岸服务台",
+                "出示手机上的电子船票，领取登船牌。",
+            ]
+        )
+        tail = "行李可在码头寄存至当晚九点。" if new else "登船后请按票面编号入座。"
+        note = "坐到南岸站，提前一刻钟到就行。"
+    else:
+        title = "Egret Bay at dusk"
+        intro = (
+            "The boarding area has moved."
+            if new
+            else "Check your booking before departure."
+        )
+        focus = [
+            "On weekend sailings, show your mobile ticket at the",
+            "north pier thirty minutes before departure to collect"
+            if new
+            else "south pier ten minutes before departure to collect",
+            "your boarding pass.",
+        ]
+        tail = (
+            "The lockers close at nine."
+            if new
+            else "Your ticket shows your seat number."
+        )
+        note = "Take the southbound bus and arrive 15 minutes early."
+    with pdf.open() as doc:
+        page = doc.new_page(width=520, height=465)
+
+        def line(x, y, value, size, color=navy, bold=False):
+            font = ("hebo" if bold else "helv") if value.isascii() else "china-s"
+            page.insert_text((x, y), value, fontname=font, fontsize=size, color=color)
+
+        page.draw_rect((0, 0, 520, 149), fill=navy, color=None)
+        page.draw_circle((440, 60), 26, color=None, fill=LEMON)
+        for i in range(3):
+            page.draw_line(
+                (367 + i * 9, 102 + i * 9),
+                (482 - i * 9, 102 + i * 9),
+                color=sky,
+                width=2,
+            )
+        line(32, 38, "EGRET BAY     /     FERRY    07", 11, sky, True)
+        line(30, 93, title, 29, (1, 1, 1), True)
+        line(32, 124, "NEW EDITION" if new else "ORIGINAL", 11, LEMON, True)
+        line(32, 193, intro, 15)
+        for i, part in enumerate(focus):
+            line(32, 242 + 28 * i, part, 16, navy, True)
+        line(32, 349, tail, 15)
+        page.draw_line((32, 400), (488, 400), color=sky)
+        line(
+            32,
+            429,
+            "虚构示例，供本机复核练习。"
+            if zh
+            else "Fictional route for review practice.",
+            11,
+            GREY,
+        )
+        if not new:
+            boxes = [page.search_for(part, quads=True)[0] for part in focus]
+            mark = page.add_highlight_annot(boxes)
+            mark.set_info(title="行程备忘" if zh else "Travel notes", content=note)
+            mark.update()
+        return doc.tobytes(no_new_id=True, deflate=True)
+
+
 def create_demo(
     folder,
     chinese=False,
@@ -566,6 +646,7 @@ def create_demo(
     page_break=False,
     birdwalk=False,
     exhibition=False,
+    ferry=False,
 ):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
@@ -573,13 +654,16 @@ def create_demo(
     old, new = folder / f"notes{suffix}.pdf", folder / f"revision{suffix}.pdf"
     if any(p.exists() for p in (old, new, folder / "review.html")):
         raise FileExistsError("Use a new demo directory.")
-    if page_break or birdwalk or exhibition:
-        generate = (
-            exhibition_sheet
-            if exhibition
-            else birdwalk_sheet
-            if birdwalk
-            else page_break_sheet
+    if page_break or birdwalk or exhibition or ferry:
+        generate = next(
+            fn
+            for selected, fn in (
+                (ferry, ferry_sheet),
+                (exhibition, exhibition_sheet),
+                (birdwalk, birdwalk_sheet),
+                (page_break, page_break_sheet),
+            )
+            if selected
         )
         for target, revised in [(old, False), (new, True)]:
             with target.open("xb") as out:

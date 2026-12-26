@@ -497,6 +497,38 @@ const search = async (route, body) => {
   return { [id]: hit };
 };
 
+test("rewrite suggestions ignore typed filters and require explicit approval", async () => {
+  const model = structuredClone(data);
+  model.items[2].span = [30, 94];
+  model.items[2].lookup = "bound";
+  const { ui, submissions } = run({
+    studio: true,
+    model,
+    search: async (path, request) => {
+      assert.equal(path, "/find");
+      assert.deepEqual({ ...request }, { id: "3", lookup: "bound", rewrite: true });
+      return { hits: [{ ...hit, method: "sentence" }], sentenceOnly: true };
+    },
+  });
+  assert.equal(ui.rewriting.hidden, true);
+  ui.queue.children[2].onclick();
+  assert.equal(ui.rewriting.hidden, false);
+  ui.query.value = "unrelated";
+  ui.findPage.value = "200";
+  await ui.rewrite.onclick();
+  assert.match(ui.findStatus.textContent, /skipped for length/);
+  assert.match(ui.hits.children[0].children[0].textContent, /Similar sentence/);
+  ui.hits.children[0].onclick();
+  await ui.save.onclick();
+  assert.deepEqual(submissions[0].choices, { 1: 0 });
+  ui.choose.onclick();
+  await ui.save.onclick();
+  assert.equal(submissions[1].choices["3"], hit.manual);
+  const offline = run({ model });
+  offline.ui.queue.children[2].onclick();
+  assert.equal(offline.ui.rewriting.hidden, true);
+});
+
 test("a manual search previews first, then writes the same location after a restart", async () => {
   const { ui, submissions, downloads } = run({ studio: true, search });
   ui.queue.children[2].onclick();
